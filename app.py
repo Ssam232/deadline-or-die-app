@@ -6733,17 +6733,12 @@ SAFETY_CAR_MIN = 30
 
 
 def safety_car_minutes(state: dict, sc: dict) -> float:
-    """Timer minutes logged on any other task since the safety car came out (pit checks too: on a rough day, a small
-    start is the point). A session that began before it came out counts only its part after."""
-    out_at, total = parse_dt(sc["created"]), 0.0
-    for x in state.get("focus_log", []):
-        if x.get("task") == sc["id"] or not x.get("start"):
-            continue
-        s_ = parse_dt(x["start"])
-        e_ = s_ + timedelta(minutes=float(x.get("min") or 0))
-        if e_ > out_at:
-            total += (e_ - max(s_, out_at)).total_seconds() / 60
-    return total
+    """Timer minutes logged on any other task during the safety car's game day (pit checks too: on a rough day, a
+    small start is the point). The whole day counts, not just after it came out: it only deploys when the app next
+    loads, which can be the very load that stops your session, and work you've already put in is you going."""
+    d = daily.gday(state, parse_dt(sc["created"]))
+    return sum(float(x.get("min") or 0) for x in state.get("focus_log", [])
+               if x.get("task") != sc["id"] and x.get("start") and daily.gday(state, parse_dt(x["start"])) == d)
 
 
 def clear_safety_car(state: dict) -> str:
@@ -8458,6 +8453,9 @@ if st.session_state.pop("_resave", False) or (getattr(_saver(), "dirty", False) 
 _T_SETTLE = time.time()
 retire_stale_timer(state)
 crash_msgs = process_overdue(state)
+if _sc_in := clear_safety_car(state):  # 🚨 time already logged today brings a freshly deployed safety car straight in
+    if _sc_in.startswith("🟢"):
+        flash(_sc_in)
 crash_msgs += daily.settle(state, now(), bank, make_safety_car)
 _excused = daily.excuse_outages(state, bank)
 crash_msgs += DL.settle(state, DL.day_for(now(), _bailed(state), DAY_END), bank, daily.is_rest)
