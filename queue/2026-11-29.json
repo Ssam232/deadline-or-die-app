@@ -1,0 +1,42 @@
+{
+ "added": "2026-11-29",
+ "papers": [
+  {
+   "doi": "10.1002/ejhf.73",
+   "title": "Diaphragm dysfunction in heart failure is accompanied by increases in neutral sphingomyelinase activity and ceramide content",
+   "tags": [
+    "heart-diaphragm",
+    "remodeling"
+   ],
+   "species": "rat",
+   "type": "study",
+   "level": "specialized",
+   "before": "Abnormal skeletal muscle blood flow, contractile mechanics and fibre morphology in a rat model of obese-HFpEF."
+  },
+  {
+   "doi": "10.1152/ajplung.00035.2008",
+   "title": "Proteasome inhibition improves diaphragm function in congestive heart failure rats",
+   "tags": [
+    "heart-diaphragm",
+    "remodeling"
+   ],
+   "species": "rat",
+   "type": "study",
+   "level": "specialized",
+   "before": "Abnormal skeletal muscle blood flow, contractile mechanics and fibre morphology in a rat model of obese-HFpEF."
+  },
+  {
+   "doi": "10.1152/japplphysiol.00797.2014",
+   "title": "Role of intrinsic aerobic capacity and ventilator-induced diaphragm dysfunction",
+   "tags": [
+    "hcr-lcr",
+    "remodeling"
+   ],
+   "species": "rat",
+   "sex": "female",
+   "type": "study",
+   "level": "specialized",
+   "before": "Artificial Selection for Whole Animal Low Intrinsic Aerobic Capacity Co-Segregates with Hypoxia-Induced Cardiac Pump Failure"
+  }
+ ]
+}
