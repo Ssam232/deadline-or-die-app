@@ -7029,7 +7029,7 @@ def render_race_status(state: dict) -> None:
 - **Abandoning** a task = taking the penalty (free only in the first {FREE_DELETE_MIN} min, for typos).
 - **Goals:** finish every task in a goal (3+) for a +{GOAL_BONUS[0]} coin bonus.
 - **Pit crates:** every approved proof opens one — coins, free part upgrades, streak shields, repairs, or a 3× jackpot. A rare drop is guaranteed after {PITY_AFTER} commons.
-- **Danger days** (Tue/Wed, no one's watching): +20% on anything finished.
+- **Open days** (Tue/Wed, your unscheduled days): +20% on anything finished.
 - **Rival heat:** every miss makes your rivals +3 faster in races. Every finish takes 1 back.
 - **Rust:** finish nothing for {IDLE_GRACE_DAYS}+ days and the car loses {RUST_PER_DAY}%/day sitting in the garage.
 """)
@@ -8758,8 +8758,8 @@ sync_alarms(state)
 PLAYER = state["settings"].get("player_name") or "driver"
 hour = now().hour
 greet = "Late night" if hour < 5 else "Morning" if hour < 12 else "Afternoon" if hour < 18 else "Evening"
-st.markdown(f"<div class='dod-hero'><h1>Deadline or Die</h1><p>{greet}, {html.escape(PLAYER)}. Prove it or pay for it."
-            + (" It's a danger day: no one's watching, so everything you finish pays +20%."
+st.markdown(f"<div class='dod-hero'><h1>Deadline or Die</h1><p>{greet}, {html.escape(PLAYER)}."
+            + (" Open day today: anything you finish pays a 20% bonus."
                if now().weekday() in DANGER_DAYS else "") + "</p>" + crew_strip_html(state) + "</div>",
             unsafe_allow_html=True)
 if st.session_state.get("nav", "🏁 Today") == "🏁 Today" or os.getenv("DOD_ALL_TABS"):  # the words on the wall: Today only
