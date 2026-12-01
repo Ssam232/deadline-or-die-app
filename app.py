@@ -8275,6 +8275,8 @@ KITS = {
 
 def active_kit(state: dict) -> dict | None:
     """The kit being shown: a free preview from the shop (this visit only), else the one you've fitted."""
+    if st.session_state.get("kit_preview") and time.time() >= st.session_state.get("kit_preview_until", 0):
+        st.session_state.pop("kit_preview", None)  # 👀 a kit preview lasts about a minute, like a paint preview
     k = st.session_state.get("kit_preview") or state.get("ui_kit", "stock")
     kit = KITS.get(k)
     return kit if kit and kit.get("accent") else None
@@ -8409,8 +8411,9 @@ def render_kits(state: dict) -> None:
                                     st.session_state.pop("kit_preview", None)
                                     st.rerun()
                             elif c2.button("👀 Try it", key=f"kit_try_{k}", use_container_width=True,
-                                           help="Preview it on the whole app (just this visit)"):
+                                           help="Preview it on the whole app for about a minute"):
                                 st.session_state["kit_preview"] = k
+                                st.session_state["kit_preview_until"] = time.time() + PAINT_PREVIEW_S
                                 st.rerun()
 
 
@@ -8430,6 +8433,23 @@ def _paint_preview_banner() -> None:
              "Buy it in Garage → 🎨 Paint shop.")
     if _c2.button("Stop preview", key="paint_stop_top", use_container_width=True):
         st.session_state.pop("paint_preview", None)
+        st.rerun(scope="app")
+
+
+@st.fragment(run_every=3)
+def _kit_preview_banner() -> None:
+    """👀 Countdown for a kit preview; when the minute is up your own kit comes back."""
+    k = st.session_state.get("kit_preview")
+    left = int(st.session_state.get("kit_preview_until", 0) - time.time())
+    if k not in KITS or left <= 0:
+        st.session_state.pop("kit_preview", None)
+        st.rerun(scope="app")
+    _pk = KITS[k]
+    _c1, _c2 = st.columns([5, 1], vertical_alignment="center")
+    _c1.info(f"👀 Previewing the **{_pk['name']}** kit ({_pk['cost']:,} 🪙): back to yours in {left} s. "
+             "Only you see this. Buy it in Garage → 🏁 Kits.")
+    if _c2.button("Stop preview", key="kit_stop_top", use_container_width=True):
+        st.session_state.pop("kit_preview", None)
         st.rerun(scope="app")
 
 
@@ -8771,13 +8791,7 @@ render_debt(state)
 if st.session_state.get("paint_preview"):
     _paint_preview_banner()
 if st.session_state.get("kit_preview") in KITS:
-    _pk = KITS[st.session_state["kit_preview"]]
-    _c1, _c2 = st.columns([5, 1], vertical_alignment="center")
-    _c1.info(f"👀 Previewing the **{_pk['name']}** kit ({_pk['cost']:,} 🪙). Only you see this, just this visit. "
-             "Buy it in Garage → 🏁 Kits.")
-    if _c2.button("Stop preview", key="kit_stop_top", use_container_width=True):
-        st.session_state.pop("kit_preview", None)
-        st.rerun()
+    _kit_preview_banner()
 
 for kind, m in sync_msgs:
     getattr(st, kind)(m)
