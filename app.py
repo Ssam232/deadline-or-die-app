@@ -1385,6 +1385,15 @@ def build_rating(mid: str, parts: dict, focus=()) -> float:
                                               for k in PARTS)
 
 
+def _caps_txt(mid: str) -> str:
+    """'L4 · Turbo, Engine L5 · Weight L3': the chassis level and the parts that go further or stop short."""
+    pc, c = G.part_caps(mid), G.cap(mid)
+    hi = [PARTS[k]["label"] for k in PARTS if pc[k] > c]
+    lo = [PARTS[k]["label"] for k in PARTS if pc[k] < c]
+    return (f"L{c}" + (f" · {', '.join(hi)} L{c + 1}" if hi else "")
+            + (f" · {', '.join(lo)} L{max(1, c - 1)}" if lo else ""))
+
+
 def char_line(mid: str) -> str:
     """'💪 Turbo, Tires · 😬 Weight · suits Bow River Circuit': what this car is good at, and where it shines."""
     strong, weak = G.CHARACTER.get(mid, ("", ""))
@@ -2627,7 +2636,8 @@ def car_ceiling(c: dict) -> float:
     """The fastest a car can be built: its base plus every part at this chassis's cap (the same rule your car obeys),
     on a track that rewards half its parts (those count 30% more, as they do for yours)."""
     ch = G.character(c["id"])
-    return c["base"] + G.chassis_scale(c["base"]) * G.cap(c["id"]) * sum(v["weight"] * ch[k] for k, v in PARTS.items()) * 1.15
+    pc = G.part_caps(c["id"])
+    return c["base"] + G.chassis_scale(c["base"]) * sum(pc[k] * v["weight"] * ch[k] for k, v in PARTS.items()) * 1.15
 
 
 def rival_car(rating: float, rng=random, cls: str | None = None, taken: set | None = None) -> tuple[str, str]:
@@ -2750,7 +2760,7 @@ def simulate_race(state: dict, track: dict, kind: str = "race") -> None:
     ticker = RV.narrate(history, [f["name"] for f in field], 0, track["laps"], track["name"], dnf_tick, random.Random(),
                         ticks=ticks, fin=[f["fin"] for f in field])
     why = RV.explain("DNF" if you["dnf"] else pos, gap, track["name"], cond_before, heat_lvl,
-                     G.effective(car["parts"], mid), G.cap(mid), G.PART_INFO, G.installed, G.next_upgrade)
+                     G.effective(car["parts"], mid), G.part_caps(mid), G.PART_INFO, G.installed, G.next_upgrade)
     if mult < 1:
         why += (f"\n- 🪜 Your car outclasses {track['name']}, so the grid stepped up to your pace and prizes paid "
                 f"×{mult:.2f}. Move up a track for full prizes.")
@@ -10120,7 +10130,7 @@ with tab_garage:
                                                  studio=True) + "</div>", unsafe_allow_html=True)
                     c1, c2 = st.columns([3, 2], vertical_alignment="center")
                     c1.markdown(f"<div class='dod-sr-n'>{m['name']}</div><div class='dod-sr-s'>{CLASS_LABEL[car_class(m)]} · Base {m['base']} · tunes to "
-                                f"L{G.cap(m['id'])} · fully built {build_rating(m['id'], {k: 99 for k in PARTS}):.0f} · {m['blurb']}<br>"
+                                f"{_caps_txt(m['id'])} · fully built {build_rating(m['id'], {k: 99 for k in PARTS}):.0f} · {m['blurb']}<br>"
                                 f"{html.escape(char_line(m['id']))}</div>", unsafe_allow_html=True)
                     if m["id"] == car.get("model"):
                         c2.caption(tag)
@@ -10168,8 +10178,8 @@ with tab_garage:
                     st.rerun()
 
     st.subheader("Upgrades")
-    cap_now = G.cap(model["id"])
-    st.caption(f"This chassis can be tuned to **L{cap_now}**. Parts you buy stay yours — move up the ladder "
+    cap_now, pcap = G.cap(model["id"]), G.part_caps(model["id"])
+    st.caption(f"This chassis tunes to **{_caps_txt(model['id'])}**. Parts you buy stay yours — move up the ladder "
                "to unlock the rest. Each upgrade comes with a 💡 lesson.")
     for key, p in PARTS.items():
         lv = car["parts"].setdefault(key, 0)
@@ -10177,13 +10187,13 @@ with tab_garage:
             c1, c2 = st.columns([3, 2])
             c1.markdown(f"**{p['icon']} {p['label']}** · L{lv}/{MAX_PART_LEVEL}  \n"
                         f"<small>Installed: {G.installed(key, lv)}"
-                        f"{f' (running at L{cap_now} on this chassis)' if lv > cap_now else ''}</small>",
+                        f"{f' (running at L{pcap[key]} on this chassis)' if lv > pcap[key] else ''}</small>",
                         unsafe_allow_html=True)
             nxt = G.next_upgrade(key, lv)
             if not nxt:
                 c2.caption("Maxed ✅")
-            elif lv >= cap_now:
-                c2.caption(f"🔒 Chassis limit L{cap_now}")
+            elif lv >= pcap[key]:
+                c2.caption(f"🔒 Chassis limit L{pcap[key]}")
             else:
                 cost = part_cost(key, lv)
                 if state.get("tokens", {}).get("upgrade", 0) > 0 and c2.button("🔧 Install free (token)", key=f"tok_{key}"):

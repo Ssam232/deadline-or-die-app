@@ -210,9 +210,20 @@ def cap(model_id: str) -> int:
     return CHASSIS.get(model_id, (3, ""))[0]
 
 
+def part_cap(model_id: str, part: str) -> int:
+    """🔩 How far this part can be tuned on this chassis: the chassis level, one higher for the parts the car is
+    built around (its 💪 strengths) and one lower for its weak spot. A Supra's turbo goes to L5, its weight to L3."""
+    strong, weak = CHARACTER.get(model_id, ("", ""))
+    c = cap(model_id) + (1 if part in strong.split() else -1 if part in weak.split() else 0)
+    return max(1, min(7, c))
+
+
+def part_caps(model_id: str) -> dict:
+    return {k: part_cap(model_id, k) for k in PART_INFO}
+
+
 def effective(parts: dict, model_id: str) -> dict:
-    c = cap(model_id)
-    return {k: min(int(parts.get(k, 0)), c) for k in PART_INFO}
+    return {k: min(int(parts.get(k, 0)), part_cap(model_id, k)) for k in PART_INFO}
 
 
 def next_upgrade(part: str, level: int) -> tuple[str, str] | None:

@@ -130,7 +130,7 @@ def explain(pos: int | str, gap: float, track: str, cond: int, heat: int, eff: d
         lines.append(f"- 🔧 Condition {cond}% cost you ~{round((1 - (0.55 + 0.45 * cond / 100)) * 100)}% pace.")
     if heat:
         lines.append(f"- 🌡️ Rival heat {heat} (from missed deadlines) gave every rival +{3 * heat} pace.")
-    upgradable = [k for k in focus if eff.get(k, 0) < cap]
+    upgradable = [k for k in focus if eff.get(k, 0) < (cap.get(k, 0) if isinstance(cap, dict) else cap)]
     if upgradable:
         k = min(upgradable, key=lambda x: eff.get(x, 0))
         label, icon = parts_info[k][0], parts_info[k][1]
