@@ -680,6 +680,17 @@ def load_state() -> dict:
     return state
 
 
+def note_sync_errors(errs: list[str]) -> None:
+    """🤫 Notion hiccups are logged quietly (Settings → Boards shows the last few), never as a banner on the page."""
+    if not errs:
+        return
+    log = st.session_state.setdefault("_notion_log", [])
+    stamp = now().astimezone(TZ).strftime("%a %I:%M %p")
+    for e in dict.fromkeys(errs):
+        log.append((stamp, str(e)[:240]))
+    del log[:-20]
+
+
 def _push_tasks(n: Notion, ids: dict, state: dict, _retry: bool = True) -> list[str]:
     errors = _push_tasks_once(n, ids, state)
     if _retry and any("is not a property that exists" in e for e in errors):
@@ -729,6 +740,10 @@ def _push_tasks_once(n: Notion, ids: dict, state: dict) -> list[str]:
                 t.pop("sync_page", None)
                 upsert_task(n, ids["tasks_db"], t, goal)
             except NotionError as e:
+                if "archived" in str(e) and t["status"] != "open":
+                    # 🗑️ finished or dropped, and its Notion row is in the trash: that's where it was headed anyway
+                    t["notion_burned"] = now().isoformat()
+                    continue
                 t["_push_fail"] = "new row" if "archived" in str(e) else ""  # even a brand-new row was refused
                 errors.append(f"{t['title']}: {e}")
                 continue
@@ -1190,8 +1205,7 @@ def save_state(state: dict) -> None:
             except Exception:
                 _saver().dirty = True
                 raise
-            if errs:
-                flash("⚠️ Some tasks didn't sync to Notion: " + "; ".join(list(dict.fromkeys(errs))[:3]), "warning")
+            note_sync_errors(errs)
             return
         _saver().submit(state, snapshot, (get_secret("NOTION_TOKEN"), ids, out_map, get_secret("APP_URL"), in_map,
                                           jr_map))
@@ -8756,8 +8770,7 @@ for kind, m in sync_msgs:
 if notion_cfg():
     with _saver().lock:
         _bg_errs, _saver().errors = _saver().errors[:], []
-    if _bg_errs:
-        st.warning("⚠️ Some changes didn't sync to Notion: " + "; ".join(list(dict.fromkeys(_bg_errs))[:3]))
+    note_sync_errors(_bg_errs)
 for m in crash_msgs:
     st.error(m)
 if rust_msg:
@@ -10548,6 +10561,15 @@ with tab_set:
         render_day_end(state)
 
     elif sec == "Boards":
+        _nl = st.session_state.get("_notion_log") or []
+        if _nl:
+            with st.expander(f"Notion sync notes ({len(_nl)})", expanded=False):
+                st.caption("Changes Notion refused, newest last. Nothing here blocks the app.")
+                for stamp_, msg_ in _nl[-10:]:
+                    st.caption(f"{stamp_} · {msg_}")
+                if st.button("Clear", key="notion_log_clear"):
+                    st.session_state.pop("_notion_log", None)
+                    st.rerun()
         with st.container(border=True):
             st.markdown("#### DECK 12 boards")
             st.caption("Input: its cards become suggestions and events to prep for (the app only adds a card per "
