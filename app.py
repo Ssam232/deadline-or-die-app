@@ -1377,12 +1377,27 @@ def _span(d: timedelta) -> str:
     return f"{h // 24} d {h % 24} h" if h >= 24 else f"{h} h" if h else f"{max(1, int(d.total_seconds() // 60))} min"
 
 
+def build_rating(mid: str, parts: dict, focus=()) -> float:
+    """A car's pace from its parts: base + each part's level × weight, scaled by the chassis (parts pay more in a
+    better car), shaped by the car's character (its strong and weak parts), and ×1.3 for parts a track rewards."""
+    eff, ch, base = G.effective(parts, mid), G.character(mid), CAR_BY_ID[mid]["base"]
+    return base + G.chassis_scale(base) * sum(eff[k] * PARTS[k]["weight"] * ch[k] * (1.3 if k in focus else 1.0)
+                                              for k in PARTS)
+
+
+def char_line(mid: str) -> str:
+    """'💪 Turbo, Tires · 😬 Weight · suits Bow River Circuit': what this car is good at, and where it shines."""
+    strong, weak = G.CHARACTER.get(mid, ("", ""))
+    lab = lambda ks: ", ".join(PARTS[k]["label"] for k in ks.split() if k in PARTS)  # noqa: E731
+    suits = [t["name"] for t in TRACKS if len(set(strong.split()) & set(RV.TRACK_CHARACTER.get(t["name"], ([], ""))[0])) >= 2]
+    return (f"💪 {lab(strong)}" + (f" · 😬 {lab(weak)}" if weak else "")
+            + (f" · suits {', '.join(suits[:2])}" if suits else ""))
+
+
 def car_rating(state: dict) -> float:
     car = state["car"]
     mid = car.get("model") if car.get("model") in CAR_BY_ID else CARS[0]["id"]
-    eff = G.effective(car["parts"], mid)
-    raw = CAR_BY_ID[mid]["base"] + sum(eff[k] * PARTS[k]["weight"] for k in PARTS)
-    return raw * (0.55 + 0.45 * car["condition"] / 100)
+    return build_rating(mid, car["parts"]) * (0.55 + 0.45 * car["condition"] / 100)
 
 
 def prestige_ready(state: dict) -> tuple[bool, int, int]:
@@ -2426,10 +2441,8 @@ def track_rating(state: dict, track: dict) -> float:
     """Like car_rating, but parts this track rewards count 30% more."""
     car = state["car"]
     mid = car.get("model") if car.get("model") in CAR_BY_ID else CARS[0]["id"]
-    eff = G.effective(car["parts"], mid)
     focus = RV.TRACK_CHARACTER.get(track["name"], ([], ""))[0]
-    raw = CAR_BY_ID[mid]["base"] + sum(eff[k] * PARTS[k]["weight"] * (1.3 if k in focus else 1.0) for k in PARTS)
-    return raw * (0.55 + 0.45 * car["condition"] / 100)
+    return build_rating(mid, car["parts"], focus) * (0.55 + 0.45 * car["condition"] / 100)
 
 
 RACE_DAY_CAP = 3  # races a day, max — however rich you are
@@ -2613,7 +2626,8 @@ TUNES = [(0.0, "tired"), (0.12, "stock"), (0.4, "Stage 1"), (0.68, "Stage 2"), (
 def car_ceiling(c: dict) -> float:
     """The fastest a car can be built: its base plus every part at this chassis's cap (the same rule your car obeys),
     on a track that rewards half its parts (those count 30% more, as they do for yours)."""
-    return c["base"] + G.cap(c["id"]) * sum(v["weight"] for v in PARTS.values()) * 1.15
+    ch = G.character(c["id"])
+    return c["base"] + G.chassis_scale(c["base"]) * G.cap(c["id"]) * sum(v["weight"] * ch[k] for k, v in PARTS.items()) * 1.15
 
 
 def rival_car(rating: float, rng=random, cls: str | None = None, taken: set | None = None) -> tuple[str, str]:
@@ -10031,6 +10045,7 @@ with tab_garage:
         st.markdown(f"### #{car['number']} {car['name']}")
         st.caption(f"**{model['name']}** · performance rating **{car_rating(state):.0f}** — {model['blurb']}")
         st.caption(f"📚 {G.CHASSIS[model['id']][1]}")
+        st.caption(f"{char_line(model['id'])} · parts pay ×{G.chassis_scale(model['base']):.2f} in this chassis")
         st.progress(car["condition"] / 100, text=f"Condition {car['condition']}%")
         missing = 100 - car["condition"]
         if missing:
@@ -10105,7 +10120,8 @@ with tab_garage:
                                                  studio=True) + "</div>", unsafe_allow_html=True)
                     c1, c2 = st.columns([3, 2], vertical_alignment="center")
                     c1.markdown(f"<div class='dod-sr-n'>{m['name']}</div><div class='dod-sr-s'>{CLASS_LABEL[car_class(m)]} · Base {m['base']} · tunes to "
-                                f"L{G.cap(m['id'])} · {m['blurb']}</div>", unsafe_allow_html=True)
+                                f"L{G.cap(m['id'])} · fully built {build_rating(m['id'], {k: 99 for k in PARTS}):.0f} · {m['blurb']}<br>"
+                                f"{html.escape(char_line(m['id']))}</div>", unsafe_allow_html=True)
                     if m["id"] == car.get("model"):
                         c2.caption(tag)
                     elif m["id"] in owned:

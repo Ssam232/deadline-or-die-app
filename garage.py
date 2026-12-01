@@ -170,6 +170,42 @@ CHASSIS = {
 }
 
 
+# 🧬 Character: every car is better at some things than others, from how it's built (an AWD turbo puts power down,
+# a featherweight brakes late, a big GT carries its weight). Strong parts pay ×STRONG, the weak one ×WEAK, so the
+# same parts feel different in different cars, and a car that suits a track's character beats a faster one that doesn't.
+STRONG, WEAK = 1.25, 0.8
+CHARACTER = {
+    "civic_si": ("tires weight", "turbo"), "crx": ("weight brakes", "engine"), "mx5": ("weight tires", "engine"),
+    "tsx": ("brakes engine", "aero"), "s660": ("weight tires", "engine"), "rsx": ("engine tires", "turbo"),
+    "integra_r": ("engine weight", "turbo"), "gr86": ("tires weight", "turbo"), "prelude": ("tires aero", "weight"),
+    "legend": ("engine brakes", "weight"), "s2000": ("engine aero", "turbo"), "wrx_sti": ("turbo tires", "weight"),
+    "evo9": ("turbo tires", "weight"), "integra_s": ("turbo tires", "aero"), "nissan_z": ("turbo engine", "weight"),
+    "ctr": ("turbo aero", "weight"), "supra": ("turbo engine", "weight"), "tlx_s": ("turbo tires", "weight"),
+    "nsx": ("weight brakes", "turbo"), "gtr": ("turbo tires", "weight"), "acura_nsx": ("tires turbo", "weight"),
+    "z06": ("engine aero", "tires"), "nsx_s": ("weight aero", "turbo"), "gt3rs": ("aero tires", "turbo"),
+    "ctr_tcr": ("brakes tires", "engine"), "nsx_gt3": ("aero brakes", "weight"), "m4_gt3": ("engine brakes", "weight"),
+    "911_gt3r": ("tires brakes", "aero"), "nsx_evo22": ("aero engine", "weight"), "arx05": ("aero engine", "turbo"),
+    "vseries_r": ("engine aero", "brakes"), "p963": ("aero brakes", "tires"), "arx06": ("aero turbo", "weight"),
+}
+
+
+def character(model_id: str) -> dict:
+    """Part → multiplier for this car (1.0 for the parts it's neither good nor bad at)."""
+    strong, weak = CHARACTER.get(model_id, ("", ""))
+    out = {k: 1.0 for k in PART_INFO}
+    out.update({k: STRONG for k in strong.split()})
+    out.update({k: WEAK for k in weak.split()})
+    return out
+
+
+# 📈 Parts pay more in a better chassis: the same turbo makes more of an engine built for it. Without this, every
+# car that tunes to the same level ended up within a few points of each other and buying up the ladder barely
+# mattered. Scale = (base / 50) ** 0.5: a Civic gets 0.89 of a part's worth, an Integra R 1.0, a Supra 1.23,
+# an NSX 1.3, a GT3 car 1.55, a prototype about 1.9.
+def chassis_scale(base: float) -> float:
+    return (base / 50) ** 0.5
+
+
 def cap(model_id: str) -> int:
     return CHASSIS.get(model_id, (3, ""))[0]
 
