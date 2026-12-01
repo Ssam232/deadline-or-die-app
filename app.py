@@ -1998,9 +1998,9 @@ def _when(d: datetime) -> str:
     """A due time that doesn't tick: 'today 6:30 PM', 'Sat 11:59 PM', 'tonight 1:59 AM'."""
     nd, td = night_day(d), gtoday()
     if DAY_END and d.hour < DAY_END:
-        day = "tonight" if nd == td else "tmrw night" if nd == td + timedelta(days=1) else f"{nd:%a} night"
-    else:
-        day = "today" if nd == td else "tomorrow" if nd == td + timedelta(days=1) else f"{d:%a}"
+        day = "tonight" if nd == td else "tmrw night" if nd == td + timedelta(days=1) else f"{nd:%a %b} {nd.day} night"
+    else:  # past tomorrow, the date too: a bare "Tue" can't tell this week from next
+        day = "today" if nd == td else "tomorrow" if nd == td + timedelta(days=1) else f"{d:%a %b} {d.day}"
     return f"{day} {d:%I:%M %p}".replace(" 0", " ")
 
 
@@ -2788,8 +2788,8 @@ BOARD_LOOKAHEAD = 7       # qualifying shows today + this many days of board car
 EVENT_LOOKAHEAD = 60      # the event planner looks this far ahead
 
 
-def _rel_day(dt: datetime, today: date) -> str:
-    """'tonight' · '2 PM' · 'tmrw 9 AM' · 'Mon' — the shortest way to say when."""
+def _rel_day(dt: datetime, today: date, dated: bool = False) -> str:
+    """'tonight' · '2 PM' · 'tmrw 9 AM' · 'Mon' (or 'Mon Dec 7' with dated) — the shortest way to say when."""
     hm = dt.strftime("%I:%M %p").lstrip("0").replace(":00", "")
     eod_ = dt.hour >= 23 or (DAY_END and dt.hour < DAY_END)  # the end of that day (🌙 1:59 AM counts as tonight)
     dd = night_day(dt)
@@ -2797,20 +2797,27 @@ def _rel_day(dt: datetime, today: date) -> str:
         return "tonight" if eod_ else hm
     if dd == today + timedelta(days=1):
         return "tmrw" if eod_ else f"tmrw {hm}"
-    return f"{dd:%a}" if eod_ else f"{dd:%a} {hm}"
+    day_ = f"{dd:%a} {dd:%b} {dd.day}" if dated else f"{dd:%a}"
+    return day_ if eod_ else f"{day_} {hm}"
 
 
 def _board_chip(b: dict, today: date) -> str:
     d = date.fromisoformat(b["date"]) if b.get("date") else today
     day = "today" if d == today else "tmrw" if d == today + timedelta(days=1) else f"{d:%a %b} {d.day}"
     when = (b.get("when") or "").replace(":00", "")
-    return f"{b['title']} · {day}" + (f" {when}" if when else "") + (" · 🔁" if b.get("recurring") else "")
+    return _with_course(b) + f" · {day}" + (f" {when}" if when else "") + (" · 🔁" if b.get("recurring") else "")
+
+
+def _with_course(b: dict) -> str:
+    """'Final Project Due (BMEN 600)': a board card's title with its course or class, when it has one."""
+    c = (b.get("course") or "").strip()
+    return f"{b['title']} ({c})" if c and c.casefold() not in b["title"].casefold() else b["title"]
 
 
 def _board_label(b: dict, today: date) -> str:
     d = date.fromisoformat(b["date"]) if b.get("date") else today
     day = "Today" if d == today else "Tomorrow" if d == today + timedelta(days=1) else f"{d:%a %b %d}"
-    return (f"{day} · {b['title']}" + (f" · {b['when']}" if b.get("when") else "")
+    return (f"{day} · {_with_course(b)}" + (f" · {b['when']}" if b.get("when") else "")
             + (" · 🔁 weekly" if b.get("recurring") else ""))
 
 
@@ -3327,7 +3334,7 @@ def _slice_picker(state: dict, today, picked: list, opts: dict, fk) -> list:
             if cands:
                 c1, c2, c3 = st.columns([3, 2, 1], vertical_alignment="bottom")
                 tid = c1.selectbox("Task", [t["id"] for t in cands], index=None, key=f"q_sl_t{fk}",
-                                   format_func=lambda i: by[i]["title"] + f" · due {_rel_day(parse_dt(by[i]['deadline']), today)}"
+                                   format_func=lambda i: by[i]["title"] + f" · due {_rel_day(parse_dt(by[i]['deadline']), today, dated=True)}"
                                    + (f" · ⏱️ {have[i]} min already" if i in have else ""),
                                    placeholder="Pick a task…", label_visibility="collapsed")
                 mins = c2.segmented_control("Slice", daily.SLICE_LENGTHS, default=45, format_func=min_label,
@@ -3429,6 +3436,7 @@ def _q_tpl(key: str, state: dict) -> None:
     _, mins, _cat = next(x for x in Q.TEMPLATES if x[0] == label)
     _q_put(label.split(" ", 1)[1], mins, state)
     st.session_state[key] = None
+    st.toast(f"➕ Queued **{label.split(' ', 1)[1]}**, just above the box", icon="📝")
 
 
 def render_qualify_form(state: dict) -> None:
@@ -3437,10 +3445,17 @@ def render_qualify_form(state: dict) -> None:
     # ── pick from what you already have: tap to select. Grouped by where it came from, short labels. ──
     opts, groups = {}, {"t": [], "b": [], "z": []}
     default_t = []
-    for t in sorted([t for t in state["tasks"] if t["status"] == "open"
+    on_today = [t for t in state["tasks"] if t.get("mission_day") == today.isoformat() and t["status"] != "cancelled"]
+    if on_today:  # already picked for today: shown once here, never offered again below
+        st.markdown("<div style='font-size:.85rem;color:#8b909c;margin:0 0 6px'>✅ <b>Already on today</b> · "
+                    + " · ".join(("<s>" if t["status"] != "open" else "") + html.escape(t["title"][:40])
+                                 + ("</s>" if t["status"] != "open" else "") for t in on_today) + "</div>",
+                    unsafe_allow_html=True)
+    for t in sorted([t for t in state["tasks"] if t["status"] == "open" and t.get("mission_day") != today.isoformat()
                      and not ((t.get("block") or {}).get("date", "") > today.isoformat())], key=lambda t: t["deadline"]):
         k = f"t:{t['id']}"
-        opts[k] = (f"{t['title']} · {min_label(t.get('minutes') or 30)} · {_rel_day(parse_dt(t['deadline']), today)}", t)
+        opts[k] = (f"{_rel_day(parse_dt(t['deadline']), today, dated=True)} · {t['title']} · "
+                   f"{min_label(t.get('minutes') or 30)}", t)  # due date first: they're in date order
         groups["t"].append(k)
         if parse_dt(t["deadline"]).date() <= today:
             default_t.append(k)
@@ -3461,8 +3476,7 @@ def render_qualify_form(state: dict) -> None:
             known_z = {k for t in state["tasks"] if t["status"] == "open" for k in paper_keys(t)}
             for p_ in [p_ for p_ in _zotero_list(*zc) if p_["key"] not in known_z][:6]:
                 k = f"z:{p_['key']}"
-                lab = Z.label(p_)
-                opts[k] = ((lab[:52] + "…" if len(lab) > 53 else lab) + f" · {min_label(PAPER_MIN)}", p_)
+                opts[k] = (f"{Z.label(p_)} · {min_label(PAPER_MIN)}", p_)  # in full: a long one pans (CSS)
                 groups["z"].append(k)
         except Exception as e:
             st.caption(f"(Couldn't read Zotero: {e})")
@@ -3479,7 +3493,9 @@ def render_qualify_form(state: dict) -> None:
         opts[k] = (f"{t['title'][:40]} · {min_label(t['block']['minutes'])} · booked {bd:%a}", t)
         groups.setdefault("g", []).append(k)
     # 🕘 recents: things you did (or planned) on earlier days, to reuse with one tap
-    open_titles = {t["title"].strip().lower() for t in state["tasks"] if t["status"] == "open"}
+    open_titles = {t["title"].strip().lower() for t in state["tasks"] if t["status"] == "open"} \
+        | {t["title"].strip().lower() for t in on_today} \
+        | {Q.parse(_qi(x)[0], now())["title"].strip().lower() for x in st.session_state.get("q_pending", [])}
     seen = set()
     for t in sorted(state["tasks"], key=lambda t: t.get("completed_at") or t.get("created") or "", reverse=True):
         ttl = t["title"].strip()
@@ -3499,9 +3515,16 @@ def render_qualify_form(state: dict) -> None:
         st.markdown("<div class='dod-step'><b>1</b> Pick what you'll do today</div>", unsafe_allow_html=True)
     for g in [g_ for g_ in ("t", "d", "g", "b", "z", "r") if g_ in groups]:
         keys = groups[g]
-        if keys:
-            picked += st.pills(heads[g], keys, selection_mode="multi", key=f"q_pick_{g}{fk}",
-                               default=default_t if g == "t" else None, format_func=lambda k: opts[k][0]) or []
+        if not keys:
+            continue
+        if g == "r":  # 🕘 recents fold away: open it when you want one again (picks stay while it's shut)
+            with st.expander(f"🕘 Recent · do it again · {len(keys)}",
+                             expanded=bool(st.session_state.get(f"q_pick_r{fk}"))):
+                picked += st.pills(heads[g], keys, selection_mode="multi", key=f"q_pick_{g}{fk}",
+                                   label_visibility="collapsed", format_func=lambda k: opts[k][0]) or []
+            continue
+        picked += st.pills(heads[g], keys, selection_mode="multi", key=f"q_pick_{g}{fk}",
+                           default=default_t if g == "t" else None, format_func=lambda k: opts[k][0]) or []
     sl_new = _slice_picker(state, today, picked, opts, fk)  # ⏱️ time into something bigger, deadline untouched
     _q_restore(state)
     pending = st.session_state["q_pending"]
@@ -3589,9 +3612,12 @@ def render_qualify_form(state: dict) -> None:
     for k in picked:
         kind, obj = k[0], opts[k][1]
         if kind == "t":
+            if not obj.get("from_todo"):
+                obj["origin"] = "tasks"  # ↩️ a send back leaves it on your task list
             ids.append(obj["id"])
         elif kind == "g":  # a roadmap block from a later day: move it to today (same start), keep any own deadline
             bk = obj["block"]
+            obj["origin"], obj["block_prev"] = "roadmap", dict(bk)  # ↩️ a send back puts it back on its day
             obj.update(R.block_fields(today, bk["start"], int(bk["minutes"]), TZ))
             if obj.get("own_deadline") and parse_dt(obj["own_deadline"]) > parse_dt(obj["deadline"]):
                 obj["deadline"] = obj["own_deadline"]
@@ -3602,13 +3628,14 @@ def render_qualify_form(state: dict) -> None:
         elif kind == "r":  # 🕘 a recent one, again: a fresh task with the same name, size and type
             t = make_task(obj["title"], obj.get("details", ""), sug_due(k), None, obj.get("consequence", ""),
                           obj.get("goal_id"), category=obj.get("category"), minutes=obj.get("minutes"))
+            t["origin"] = "recent"
             state["tasks"].append(t)
             ids.append(t["id"])
         elif kind == "b":
             b = obj
             if b["date"] and b["date"] > today.isoformat():  # future card → an hour of work on it today
                 g = next((g for g in state["goals"] if B.clean_id(g.get("event_page") or "") == B.clean_id(b["id"])), None)
-                t = make_task(f"Work on: {b['title']}", f"For {b['title']} on {date.fromisoformat(b['date']):%a %b %d} "
+                t = make_task(f"Work on: {_with_course(b)}", f"For {_with_course(b)} on {date.fromisoformat(b['date']):%a %b %d} "
                               "(DECK 12 board). Proof: show what you made in the hour.", sug_due(k), None, "",
                               g["id"] if g else None, minutes=60)
             else:
@@ -3622,10 +3649,11 @@ def render_qualify_form(state: dict) -> None:
                     bdue = sug_due(k)
                 if bdue <= now() + timedelta(minutes=5):
                     bdue = datetime.combine(today, dtime(23, 59), TZ)
-                t = make_task(b["title"], "From your DECK 12 board", bdue, None, "", minutes=60)
+                t = make_task(_with_course(b), "From your DECK 12 board", bdue, None, "", minutes=60)
                 if bt:
                     t.update(scheduled=datetime.combine(today, bt, TZ).isoformat(), scheduled_time=True)
             t["board_src"] = b["id"]  # remembered so it isn't suggested twice — never written to
+            t["origin"] = "board"
             state["tasks"].append(t)
             ids.append(t["id"])
         else:
@@ -3633,6 +3661,7 @@ def render_qualify_form(state: dict) -> None:
             t = make_task(f"📄 Read: {p_['title'][:80]}", f"Proof: photo/screenshot of your notes + a 2-line summary. "
                           f"{p_['url']}", sug_due(k), None, "", category="deep", minutes=PAPER_MIN)
             t["zotero_key"] = p_["key"]
+            t["origin"] = "reading"
             state["tasks"].append(t)
             ids.append(t["id"])
     for p_ in parsed:
@@ -3640,6 +3669,7 @@ def render_qualify_form(state: dict) -> None:
                       minutes=p_["minutes"])
         if p_["at"]:
             t.update(scheduled=p_["at"].isoformat(), scheduled_time=True)
+        t["origin"] = "new"  # typed in to fill the mission: a send back parks it on the to-do list
         state["tasks"].append(t)
         ids.append(t["id"])
     for t_, m_ in sl_new:  # ⏱️ committed slices: locked from here on (add more any time, never shrink)
@@ -4208,7 +4238,7 @@ def render_today(state: dict) -> None:
                             + f" · {t['title']} · {min_label(t.get('minutes') or 30)} · 🗺️ {goal_title(state, t.get('goal_id'))[:28]}"
                             if _bk else (f"⏰ {datetime.strptime(t['start_set'], '%H:%M'):%I:%M %p}".replace("⏰ 0", "⏰ ")
                                          + f" · {t['title']} · {min_label(t.get('minutes') or 30)}") if t.get("start_set")
-                            else f"{t['title']} · {min_label(t.get('minutes') or 30)} · {_rel_day(dl, gd_)}")
+                            else f"{t['title']} · {min_label(t.get('minutes') or 30)} · {_rel_day(dl, gd_, dated=True)}")
                     _ch = RK.chips(t)
                     with c1.expander((_ch + " " if _ch else "") + _lbl + f" · +{t['reward']}"
                                      + (f" · ⏱️ {fm_:.0f}m" if fm_ else ""), key=f"exp_m_{t['id']}",
@@ -5138,21 +5168,68 @@ def task_to_todo(state: dict, t: dict) -> dict:
     open_ = [x for x in todos if not x.get("done")]
     pos = len(open_) if pos is None else min(int(pos), len(open_))
     todos.insert(todos.index(open_[pos]) if pos < len(open_) else len(open_), d_)
-    state["tasks"] = [x for x in state["tasks"] if x["id"] != t["id"]]
+    _sent_home(t, "the to-do list")
     return d_
 
 
+def _sent_home(t: dict, where: str) -> None:
+    """The mission copy of something that went back where it came from: closed without a penalty (its calendar card
+    and Notion row are tidied like any dropped task)."""
+    t.update(status="cancelled", cancelled_at=now().isoformat(), cancel_reason=f"sent back to {where}")
+    t.pop("mission_day", None)
+
+
+SEND_HOME = {"tasks": "your task list (its own deadline stays)", "todo": "the to-do list", "new": "the to-do list",
+             "reading": "the reading list", "board": "your board's picks", "recent": "your recents",
+             "roadmap": "its booked day on the roadmap"}
+
+
+def _origin(t: dict) -> str:
+    """Where a mission task came from, so ↩️ send back returns it there. Older tasks (before this was recorded):
+    from the to-do list → to-do; one with a deadline after today, a goal, a booking or a paper → it stays a task;
+    one made today just to fill the mission → to-do."""
+    if t.get("from_todo"):
+        return "todo"
+    if t.get("origin"):
+        return t["origin"]
+    if t.get("zotero_key") or t.get("zotero_keys"):
+        return "reading"
+    if t.get("board_src") and t.get("details") == "From your DECK 12 board":
+        return "board"
+    made_today = (t.get("created") or "")[:10] == gtoday().isoformat()
+    later = night_day(parse_dt(t["deadline"])) > gtoday()
+    if made_today and not later and not t.get("goal_id") and not t.get("block") and not t.get("own_deadline") \
+            and t.get("source") in ("manual", "quick", "qualify", "suggest", None):
+        return "new"
+    return "tasks"
+
+
 def _returns_to_todo(t: dict) -> bool:
-    """Came from the to-do list, or was made today just to fill the mission (no real deadline of its own)."""
-    return bool(t.get("from_todo")) or (
-        (t.get("created") or "")[:10] == now().date().isoformat() and not t.get("goal_id") and not t.get("block")
-        and t.get("source") in ("manual", "quick", "qualify", "suggest", None) and not t.get("own_deadline"))
+    return _origin(t) in ("todo", "new")
+
+
+def send_home(state: dict, t: dict) -> str:
+    """↩️ After a send back: put it back where it came from. Returns the line to add to the message."""
+    o = _origin(t)
+    if o in ("todo", "new"):
+        task_to_todo(state, t)
+        return " It's back on your to-do list."
+    if o == "roadmap" and t.get("block_prev"):
+        bp = t.pop("block_prev")
+        t.update(R.block_fields(date.fromisoformat(bp["date"]), bp["start"], int(bp["minutes"]), TZ))
+        if t.get("own_deadline") and parse_dt(t["own_deadline"]) > parse_dt(t["deadline"]):
+            t["deadline"] = t["own_deadline"]
+        return f" It's back on {date.fromisoformat(bp['date']):%a %b %d} on the roadmap."
+    if o in ("reading", "board", "recent") and not any(x.get("task") == t["id"] for x in state.get("focus_log", [])):
+        _sent_home(t, SEND_HOME[o])
+        return f" It's back in {SEND_HOME[o]}, to pick another day."
+    return " It stays on your task list with its own deadline."
 
 
 def render_send_back(state: dict, t: dict, key: str) -> None:
     """↩️ The send-back control on a mission row: shows the rule that applies right now."""
     ok, why, cost = daily.send_back_check(state, t, now())
-    dest = "the to-do list" if _returns_to_todo(t) else "your task list (its own deadline stays)"
+    dest = SEND_HOME.get(_origin(t), SEND_HOME["tasks"])
     with st.popover("↩️ Send back", help="Take it off today's mission"):
         st.markdown(f"**Send back:** {html.escape(t['title'])}")
         st.caption(f"Goes to {dest}. {why}")
@@ -5160,9 +5237,8 @@ def render_send_back(state: dict, t: dict, key: str) -> None:
             why_ = st.text_input("Why", key=f"sbw_{key}", placeholder="Blocked on someone · wrong day · …")
             if st.button(f"↩️ Send back{f' · −{cost}' if cost else ''}", key=f"sbgo_{key}", use_container_width=True):
                 done, msg = daily.send_back(state, t, now(), why_ or "", bank)
-                if done and _returns_to_todo(t):
-                    task_to_todo(state, t)
-                    msg += " It's back on your to-do list."
+                if done:
+                    msg += send_home(state, t)
                 if done:
                     save_state(state)
                     flash(msg)
@@ -8003,6 +8079,24 @@ h1,h2,h3,h4,.dod-next .t,[data-testid="stExpander"] summary p{text-wrap:balance}
   [data-testid="stExpander"] details:hover{border-color:color-mix(in srgb,var(--y) 26%,var(--line))}
 }
 *{scrollbar-width:thin;scrollbar-color:#3a4050 transparent}
+/* ✅ a picked chip when qualifying is unmistakable: accent fill, border and a tick */
+[class*="st-key-q_pick_"] button[data-variant="pills"][aria-pressed="true"]{background:color-mix(in srgb,var(--y) 22%,transparent)!important;
+  border-color:var(--y)!important;box-shadow:0 0 0 1px var(--y) inset}
+[class*="st-key-q_pick_"] button[data-variant="pills"][aria-pressed="true"] p{color:#fff!important;font-weight:600}
+[class*="st-key-q_pick_"] button[data-variant="pills"][aria-pressed="true"] p::before{content:"✓ ";color:var(--y)}
+/* 📄 reading-list picks: one paper per row; a name too long for the row pans slowly so you can read all of it */
+[class*="st-key-q_pick_z"],[class*="st-key-q_pick_z"] [data-testid="stButtonGroup"]{width:100%!important}
+[class*="st-key-q_pick_z"] [role="toolbar"]{flex-direction:column;align-items:stretch;width:100%!important;
+  max-width:100%!important}
+[class*="st-key-q_pick_z"] button[data-variant="pills"]{width:100%!important;max-width:100%;container-type:inline-size;
+  overflow:hidden;justify-content:flex-start}
+[class*="st-key-q_pick_z"] button[data-variant="pills"] > div{overflow:hidden;width:100%;justify-content:flex-start}
+[class*="st-key-q_pick_z"] button[data-variant="pills"] p{display:inline-block;white-space:nowrap;
+  animation:dodPan 14s ease-in-out infinite alternate}
+[class*="st-key-q_pick_z"] button[data-variant="pills"]:hover p{animation-play-state:paused}
+@keyframes dodPan{0%,18%{transform:translateX(0)}82%,100%{transform:translateX(min(0px,calc(100cqw - 100% - 26px)))}}
+@media (prefers-reduced-motion:reduce){[class*="st-key-q_pick_z"] button[data-variant="pills"] p{animation:none;
+  white-space:normal}}
 [data-testid="stToast"]{backdrop-filter:blur(14px) saturate(1.3);background:rgba(27,31,39,.84)!important;
   border:1px solid var(--line);border-radius:14px!important;box-shadow:0 12px 32px rgba(0,0,0,.45)}
 @media (max-width:640px){
@@ -8776,7 +8870,7 @@ def render_new_goal(state: dict) -> None:
         lbl = {b["id"]: _board_label(b, today) for b in items}
         pid = st.selectbox("Assignment", list(lbl), format_func=lbl.get, key="ng_pick")
         b = next(x for x in items if x["id"] == pid)
-        title0, page = b["title"], b["id"]
+        title0, page = _with_course(b), b["id"]
         target0 = max(today, date.fromisoformat(b["date"])) if b.get("date") else target0
     k = f"ng_{page or 'typed'}"
     title = st.text_input("Goal", value=title0, key=f"{k}_t", placeholder="The big thing you're working towards")

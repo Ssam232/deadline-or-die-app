@@ -108,6 +108,52 @@ def _day_filter(m: dict, d: date) -> dict | None:
     return _weekday_filter(m, d)
 
 
+COURSE_RE = re.compile(r"course|class|subject|module|unit", re.I)
+_TITLES: dict[str, str] = {}  # related page id → its title (courses rarely change)
+
+
+def _course(pr: dict) -> tuple[str, list[str]]:
+    """A card's course/class, from a column named like that: (text, related page ids still to name)."""
+    for name, v in pr.items():
+        if not COURSE_RE.search(name):
+            continue
+        t = v.get("type")
+        if t == "select" and v.get("select"):
+            return v["select"]["name"], []
+        if t == "multi_select" and v.get("multi_select"):
+            return ", ".join(o["name"] for o in v["multi_select"]), []
+        if t == "rich_text" and plain(v.get("rich_text")).strip():
+            return plain(v["rich_text"]).strip(), []
+        if t == "relation" and v.get("relation"):
+            return "", [r["id"] for r in v["relation"]]
+        if t == "rollup":
+            arr = (v.get("rollup") or {}).get("array") or []
+            txt = ", ".join(plain(x.get("title") or x.get("rich_text") or []) for x in arr).strip(", ")
+            if txt:
+                return txt, []
+    return "", []
+
+
+def name_courses(n: Notion, items: list[dict]) -> None:
+    """Fill in course names that came as links to other pages (one look-up per course, remembered)."""
+    for x in items:
+        ids = x.pop("course_ids", None)
+        if not ids or x.get("course"):
+            continue
+        names = []
+        for i in ids[:3]:
+            if i not in _TITLES:
+                try:
+                    pg = n.req("GET", f"/pages/{i}")
+                    _TITLES[i] = next((plain(v.get("title")) for v in pg.get("properties", {}).values()
+                                       if v.get("type") == "title"), "")
+                except Exception:  # noqa: BLE001 — no course name is fine
+                    _TITLES[i] = ""
+            if _TITLES[i]:
+                names.append(_TITLES[i])
+        x["course"] = ", ".join(names)
+
+
 def _item(p: dict, m: dict, d: date | None, skip_ids, tz=None) -> dict | None:
     pr = p.get("properties", {})
     title = plain((pr.get(m["title"]) or {}).get("title")).strip()
@@ -130,7 +176,11 @@ def _item(p: dict, m: dict, d: date | None, skip_ids, tz=None) -> dict | None:
             d = date.fromisoformat(start[:10])
     if not when and m["time"]:
         when = plain((pr.get(m["time"]) or {}).get("rich_text")).strip()
-    return {"id": p["id"], "title": title, "when": when, "date": d.isoformat() if d else ""}
+    course, course_ids = _course(pr)
+    out = {"id": p["id"], "title": title, "when": when, "date": d.isoformat() if d else "", "course": course}
+    if course_ids:
+        out["course_ids"] = course_ids
+    return out
 
 
 def pull_day(n: Notion, m: dict, d: date, skip_ids: set[str] = frozenset()) -> list[dict]:
@@ -138,7 +188,9 @@ def pull_day(n: Notion, m: dict, d: date, skip_ids: set[str] = frozenset()) -> l
     if not flt:
         return []
     skip_ids = {clean_id(x) for x in skip_ids}
-    return [x for p in n.query(m["db"], {"filter": flt}) if (x := _item(p, m, d, skip_ids))]
+    out = [x for p in n.query(m["db"], {"filter": flt}) if (x := _item(p, m, d, skip_ids))]
+    name_courses(n, out)
+    return out
 
 
 def pull_range(n: Notion, m: dict, start: date, days: int, skip_ids: set[str] = frozenset(), tz=None) -> list[dict]:
@@ -162,6 +214,7 @@ def pull_range(n: Notion, m: dict, start: date, days: int, skip_ids: set[str] = 
                     x["date"], x["recurring"] = d.isoformat(), True
                     seen.add(x["id"])
                     out.append(x)
+    name_courses(n, out)
     return sorted(out, key=lambda x: (x["date"], x["when"] or "99"))
 
 
