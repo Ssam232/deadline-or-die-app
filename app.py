@@ -8202,13 +8202,13 @@ h1,h2,h3,h4,.dod-next .t,[data-testid="stExpander"] summary p{text-wrap:balance}
 # ── 🎨 Paint shop: UI themes you unlock in the Garage (Honda colours) ──
 THEMES = {  # key: (name, accent, text-on-accent, cost, level, blurb)
     "phoenix": ("Phoenix Yellow", "#f5c518", "#14171d", 0, 1, "The yellow the DC2 Integra Type R made famous."),
-    "apex": ("Apex Blue", "#6a8dff", "#0d1020", 300, 2, "Apex Blue Pearl: an S2000 colour."),
-    "mugen": ("Mugen Gold", "#d9a441", "#14171d", 500, 3, "Gold wheels on a white Civic: the tuner look."),
-    "nsx": ("NSX Orange", "#ff7a1a", "#14171d", 700, 3, "A loud orange pearl off the NSX colour chart."),
-    "ctr": ("Championship White", "#f1efe8", "#14171d", 1000, 4, "White with a red badge: the Type R signature."),
-    "valencia": ("Valencia Red", "#c4142f", "#ffffff", 1400, 5, "A deep red pearl for the cars that earned it."),
-    "longbeach": ("Long Beach Blue", "#3f78c9", "#ffffff", 1800, 6, "The bright blue of a sunny track day."),
-    "sonic": ("Sonic Gray", "#8f98a3", "#14171d", 2400, 8, "Liquid-metal grey. Understated, expensive."),
+    "apex": ("Apex Blue", "#6a8dff", "#0d1020", 150, 2, "Apex Blue Pearl: an S2000 colour."),
+    "mugen": ("Mugen Gold", "#d9a441", "#14171d", 200, 3, "Gold wheels on a white Civic: the tuner look."),
+    "nsx": ("NSX Orange", "#ff7a1a", "#14171d", 250, 3, "A loud orange pearl off the NSX colour chart."),
+    "ctr": ("Championship White", "#f1efe8", "#14171d", 350, 4, "White with a red badge: the Type R signature."),
+    "valencia": ("Valencia Red", "#c4142f", "#ffffff", 450, 5, "A deep red pearl for the cars that earned it."),
+    "longbeach": ("Long Beach Blue", "#3f78c9", "#ffffff", 550, 6, "The bright blue of a sunny track day."),
+    "sonic": ("Sonic Gray", "#8f98a3", "#14171d", 700, 8, "Liquid-metal grey. Understated, expensive."),
 }
 
 
@@ -8220,7 +8220,7 @@ KITS = {
     "night": dict(name="Night Race", cost=600, level=2, blurb="Floodlights over a midnight street circuit. Cyan glow.",
                   accent="#29e3ff", on="#051018", bg="#070b16", card="#0d1424", panel="#111a2e", deep="#0a1020",
                   track="#1a2540", line="#1f3157", muted="#7f8fb0", radius="14px",
-                  head="Rajdhani", head_w="700", fonts="Rajdhani:wght@600;700",
+                  head="Rajdhani", head_w="700", fonts="Rajdhani:wght@600;700&family=Exo+2:wght@400;600", body="Exo 2",
                   app_bg="radial-gradient(900px 420px at 12% -8%,rgba(41,227,255,.13),transparent 70%),"
                          "radial-gradient(800px 400px at 88% -8%,rgba(255,255,255,.07),transparent 70%),#070b16",
                   extra="[data-testid=stExpander] details{box-shadow:0 0 0 1px rgba(41,227,255,.07),0 10px 30px rgba(0,0,0,.45)}"
@@ -8228,14 +8228,14 @@ KITS = {
     "stealth": dict(name="Stealth", cost=700, level=2, blurb="Murdered-out. Pure black, white accents, sharp edges.",
                     accent="#ffffff", on="#000000", bg="#000000", card="#080808", panel="#0d0d0d", deep="#050505",
                     track="#1c1c1c", line="#1f1f1f", muted="#7a7a7a", radius="4px",
-                    head="Barlow Condensed", head_w="700", fonts="Barlow+Condensed:wght@600;700",
+                    head="Barlow Condensed", head_w="700", fonts="Barlow+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;600", body="IBM Plex Sans",
                     app_bg="#000000",
                     extra="h1,h2,h3,h4,.dod-hero h1,[data-testid=stExpander] summary p strong{text-transform:uppercase;"
                           "letter-spacing:.06em}.dod-hero h1{font-style:normal}"),
     "gulf": dict(name="Gulf Livery", cost=800, level=2, blurb="Powder blue and orange: the most famous livery in racing.",
                  accent="#ff7a1a", on="#14171d", bg="#0f1a24", card="#12202c", panel="#152634", deep="#0d1720",
                  track="#20384a", line="#23435a", muted="#8aa4b8", radius="12px",
-                 head="Archivo Black", head_w="400", fonts="Archivo+Black",
+                 head="Archivo Black", head_w="400", fonts="Archivo+Black&family=Archivo:wght@400;600", body="Archivo",
                  app_bg="linear-gradient(180deg,#8fc8e8 0 4px,#ff7a1a 4px 8px,transparent 8px),#0f1a24",
                  extra="[data-testid=stExpander] details{border-top:3px solid #8fc8e8!important}"
                        ".dod-hero h1{color:#8fc8e8;font-style:normal}.dod-hero h1::after{content:'';display:block;"
@@ -8243,7 +8243,7 @@ KITS = {
     "carbon": dict(name="Carbon", cost=900, level=3, blurb="Carbon-fibre weave, gloss panels, race red.",
                    accent="#e10600", on="#ffffff", bg="#1a1a1a", card="#161617", panel="#1d1d1f", deep="#121213",
                    track="#2b2b2e", line="#333336", muted="#9a9aa0", radius="10px",
-                   head="Russo One", head_w="400", fonts="Russo+One",
+                   head="Russo One", head_w="400", fonts="Russo+One&family=Titillium+Web:wght@400;600", body="Titillium Web",
                    app_bg="radial-gradient(#0d0d0d 15%,transparent 16%) 0 0/14px 14px,"
                           "radial-gradient(#0d0d0d 15%,transparent 16%) 7px 7px/14px 14px,"
                           "radial-gradient(rgba(255,255,255,.07) 15%,transparent 20%) 0 1px/14px 14px,"
@@ -8254,7 +8254,7 @@ KITS = {
     "lemans": dict(name="Le Mans Dusk", cost=1200, level=3, blurb="Hour 20 of 24: sunset sky, frosted-glass panels.",
                    accent="#ffb347", on="#1a1020", bg="#1a1033", card="rgba(20,14,34,.55)", panel="rgba(28,20,44,.6)",
                    deep="rgba(16,10,28,.6)", track="rgba(255,255,255,.12)", line="rgba(255,255,255,.10)",
-                   muted="#b8a8c8", radius="16px", head="Bebas Neue", head_w="400", fonts="Bebas+Neue",
+                   muted="#b8a8c8", radius="16px", head="Bebas Neue", head_w="400", fonts="Bebas+Neue&family=Montserrat:wght@400;600", body="Montserrat",
                    app_bg="linear-gradient(180deg,#1a1033 0%,#2b1438 38%,#4a1f2c 72%,#6b2a1a 100%) fixed",
                    extra="[data-testid=stExpander] details,.dod-cluster,.dod-next{backdrop-filter:blur(12px);"
                          "-webkit-backdrop-filter:blur(12px)}h1,h2,h3,.dod-hero h1,[data-testid=stExpander] summary p strong"
@@ -8262,7 +8262,7 @@ KITS = {
     "arcade": dict(name="Pole Position '82", cost=1500, level=4, blurb="Arcade cabinet: neon grid, scanlines, pixel font.",
                    accent="#ff2bd6", on="#0b0016", bg="#0b0016", card="#120022", panel="#16002a", deep="#0d001a",
                    track="#2a0a44", line="#3b1460", muted="#a58fc4", radius="0px",
-                   head="Press Start 2P", head_w="400", fonts="Press+Start+2P", head_scale=".62",
+                   head="Press Start 2P", head_w="400", fonts="Press+Start+2P&family=Space+Mono:wght@400;700", body="Space Mono", head_scale=".62",
                    app_bg="linear-gradient(rgba(255,43,214,.07) 1px,transparent 1px) 0 0/100% 34px,"
                           "linear-gradient(90deg,rgba(0,255,200,.05) 1px,transparent 1px) 0 0/34px 100%,#0b0016",
                    extra="[data-testid=stApp]::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:999989;"
@@ -8357,7 +8357,8 @@ def _kit_swatch(k: str, kit: dict) -> str:
             f"<div style='width:62%;height:100%;background:{acc}'></div></div>"
             f"<div style='display:flex;gap:6px;margin-top:8px'><span style='background:{acc};color:{on};font-size:.68rem;"
             f"font-weight:700;padding:3px 9px;border-radius:{r}'>START</span><span style='color:{muted};font-size:.7rem'>"
-            f"2/3 · 45m to go</span></div></div></div>")
+            f"2/3 · 45m to go</span></div><div style=\"font-family:'{kit.get('body') or 'Barlow'}',sans-serif;"
+            f"font-size:.66rem;color:{muted};margin-top:6px\">Body text in {kit.get('body') or 'Barlow'}</div></div></div>")
 
 
 def render_kits(state: dict) -> None:
@@ -8456,6 +8457,10 @@ def kit_css(kit: dict) -> str:
             f"[data-testid^=stBaseButton-primary]{{border-radius:{r}!important}}"
             f"[data-baseweb=popover]>div,[data-baseweb=menu]{{background:{kit['deep']}!important}}"
             f".dod-cluster,.dod-next,.dod-load-track,.dod-load-lights{{border-radius:{r}!important}}"
+            + (f"[data-testid=stApp],[data-testid=stApp] p,[data-testid=stApp] li,[data-testid=stApp] label,"
+               f"[data-testid=stApp] button,[data-testid=stApp] input,[data-testid=stApp] textarea,"
+               f"[data-baseweb=select] div,.dod-next .m,.dod-sub{{font-family:'{kit['body']}',system-ui,sans-serif!important}}"
+               if kit.get("body") else "") +
             f"h1,h2,h3,h4,.dod-hero h1,.dod-sec,.dod-load-title,[data-baseweb=tab] p,[data-testid=stMetricValue],"
             f"[data-testid=stExpander] summary p strong,.dod-mt,.dod-next .t{{font-family:{h}!important;"
             f"font-weight:{kit['head_w']}!important}}"
