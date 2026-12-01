@@ -173,7 +173,7 @@ def build(save: dict, now: datetime, prof: dict | None, mk) -> list[dict]:
                        + ("back in the green." if coins + est >= 0 else f"{coins + est}.") + f" {L} min. Start it."
                        if est else f"Racing and the Lounge stay locked until you're out. {L} min on {task}.")
             ignored = sum(1 for p in slots(save, d, tz)[:i] if p < at and wanted(p))
-            prio = 3 if ignored == 0 else 4 if ignored < 3 or done > 0 else 5
+            prio = 2 if ignored == 0 else 3  # 🤫 nudges never shout: the deadline ladder is what's loud
             out.append(mk(("nudge", d, i), at, title, msg, prio, ["racing_car"], wanted(at),
                           (pick["id"] if pick else "new", L)))
     return out

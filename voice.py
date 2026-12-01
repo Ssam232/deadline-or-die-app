@@ -59,6 +59,10 @@ def task_body(t: dict, mins: int, day: str) -> str:
     else:
         line = pick([f"Proof now, or −{pen}.", f"Whatever you've got, submit it. Partial beats a DNF.",
                      f"Last call: +{rew} or −{pen}. Your pick."], *seed, step=step)
+    ext, rej = int(t.get("extensions") or 0), int(t.get("rejections") or 0)
+    if ext or rej:  # 📊 its own history: harder to shrug off than any wording
+        line += "\n" + " · ".join(x for x in (f"Extended {ext}× already" if ext else "",
+                                                f"proof sent back {rej}×" if rej else "") if x) + "."
     stakes = f"+{rew} if you finish · −{pen} if you don't"
     miss = f"\nIf you miss: {t['consequence']}" if t.get("consequence") else ""
     return f"{line}\n{stakes}{miss}"
@@ -95,7 +99,12 @@ def qualify(mins: int, deadline: str, fuel: int, pen: int, day: str) -> tuple[st
 
 
 # ── zero-day ladder ──
-def zero_day(stage: int, close: str, left: str, pen: int, day: str) -> tuple[str, str]:
+def zero_day(stage: int, close: str, left: str, pen: int, day: str, facts: str = "") -> tuple[str, str]:
+    title, msg = _zero_day(stage, close, left, pen, day)
+    return title, msg + (f"\n{facts}" if facts else "")
+
+
+def _zero_day(stage: int, close: str, left: str, pen: int, day: str) -> tuple[str, str]:
     if stage == 0:
         return pick([("⚠️ Zero finishes today", f"6 PM and nothing done. At {close}: −{pen} and the day streak dies. "
                                                "Smallest task, now (a pit check counts)."),

@@ -243,6 +243,100 @@ def suggestion_candidates(n: Notion, save: dict, now: datetime) -> list[tuple[st
     return out
 
 
+def snoozes(topic: str, mem: dict, now: datetime, app_url: str | None) -> None:
+    """😴 Taps on a push's "15 min" button arrive on the ack topic: each comes back once, 15 min after the tap
+    (up to SNOOZES_A_DAY a day; past that, a push says so)."""
+    import requests as _rq
+    since = int(mem.get("ack_since") or (now.timestamp() - 3600))
+    r = _rq.get(f"{AL.SERVER}/{topic}{AL.ACK_SUFFIX}/json", params={"poll": "1", "since": str(since)}, timeout=15)
+    day = mem.setdefault("snz", {})
+    today_ = now.date().isoformat()
+    n_ok = n_over = 0
+    for line in r.text.splitlines():
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        if m.get("event", "message") != "message":
+            continue
+        parts = (m.get("message") or "").split(" ", 2)
+        if len(parts) < 2 or parts[0] != "snooze":
+            continue
+        seq, title = parts[1], parts[2] if len(parts) > 2 else "Reminder"
+        if day.get("date") != today_:
+            day.clear()
+            day.update(date=today_, n=0, seqs=[])
+        if seq in day["seqs"]:
+            continue
+        day["seqs"].append(seq)
+        if day["n"] >= AL.SNOOZES_A_DAY:
+            push(topic, "😴 No snoozes left today", f"{title}\nThat was snooze #{day['n'] + 1}. This one's now.", 4,
+                 ["alarm_clock"], click=app_url)
+            n_over += 1
+            continue
+        day["n"] += 1
+        push(topic, f"⏰ Back: {title}", f"You snoozed this 15 min ago ({AL.SNOOZES_A_DAY - day['n']} snoozes left today). "
+             "Now's the time.", 4, ["alarm_clock"], click=app_url, delay=int(m.get("time", now.timestamp())) + 15 * 60)
+        n_ok += 1
+    mem["ack_since"] = int(now.timestamp())
+    if n_ok or n_over:
+        print(f"::notice title=snooze::{n_ok} snoozed, {n_over} over the daily limit")
+
+
+ESCALATE_LEAD = timedelta(minutes=30)  # a deadline this close with nothing logged lately → email
+ESCALATE_IDLE = timedelta(hours=3)
+
+
+def escalate(save: dict, mem: dict, now: datetime, topic: str, app_url: str | None) -> None:
+    """📧 The last measure: an email, when the phone pushes didn't work. A task inside its last 30 min with no timer
+    time on it in the last 3 hours, or a zero day at 9:30 PM. Each once. Off unless you've set an address in
+    Settings. (The address and titles never reach the public log.)"""
+    addr = (save.get("settings") or {}).get("escalate_email")
+    if not addr or not topic:
+        return
+    sent_ = mem.setdefault("emailed", {})
+    log = save.get("focus_log") or []
+    tm = save.get("timer") or {}
+    n_sent = 0
+    for t in save.get("tasks", []):
+        if t.get("status") != "open":
+            continue
+        try:
+            dl = datetime.fromisoformat(t["deadline"]).astimezone(TZ)
+        except (KeyError, TypeError, ValueError):
+            continue
+        key = f"t:{t['id']}:{t['deadline']}"
+        if not (now < dl <= now + ESCALATE_LEAD) or key in sent_ or tm.get("task_id") == t["id"]:
+            continue
+        recent = any(x.get("task") == t["id"] and x.get("start")
+                     and now - datetime.fromisoformat(x["start"]).astimezone(TZ) < ESCALATE_IDLE for x in log)
+        if recent:
+            continue
+        sent_[key] = now.isoformat()
+        left = int((dl - now).total_seconds() // 60)
+        push(topic, f"📧 Last call: {t['title'][:70]}",
+             f"Due {dl:%I:%M %p}".replace(" 0", " ") + f" ({left} min). No time on it in the last 3 hours and the phone "
+             f"pushes didn't land, so this one's by email.\n+{t.get('reward', 0)} if you finish · −{t.get('penalty', 0)} "
+             f"if you don't." + (f"\nIf you miss: {t['consequence']}" if t.get("consequence") else ""),
+             5, ["rotating_light"], click=app_url, email=addr)
+        n_sent += 1
+    d = now.date()
+    zkey = f"z:{d.isoformat()}"
+    if (save.get("tasks") is not None and now.hour * 60 + now.minute >= 21 * 60 + 30 and zkey not in sent_
+            and not daily.is_rest(save, d) and d.weekday() not in daily.WEEKEND and not daily.finished_on(save, d)
+            and not daily.slice_worked(save, d) and not C.attended_on(save, d)):
+        sent_[zkey] = now.isoformat()
+        pen = daily.cfg(save)["zero_day_penalty"]
+        push(topic, "📧 Zero day, last call", f"Nothing finished today, and the phone didn't get through. One proof-backed "
+             f"finish before the day closes saves {pen} coins and your day streak. A 10-minute pit check counts.",
+             5, ["warning"], click=app_url, email=addr)
+        n_sent += 1
+    for k in [k for k, v in sent_.items() if now - datetime.fromisoformat(v) > timedelta(days=3)]:
+        sent_.pop(k, None)
+    if n_sent:
+        print(f"::notice title=escalation::{n_sent} email(s) sent")
+
+
 def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime | None = None) -> list[str]:
     now = now or datetime.now(TZ)
     ids = ensure_workspace(n, parent)
@@ -380,6 +474,15 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
         except Exception as e_:  # noqa: BLE001
             print(f"::notice title=ntfy holds::check failed ({type(e_).__name__})")
 
+    try:
+        snoozes(topic, mem, now, app_url)
+    except Exception as e_:  # noqa: BLE001
+        print(f"::notice title=snooze::failed ({type(e_).__name__})")
+    try:
+        escalate(save, mem, now, topic, app_url)
+    except Exception as e_:  # noqa: BLE001
+        print(f"::notice title=escalation::failed ({type(e_).__name__})")
+
     day_mem = mem.setdefault("day", {})
     if save and not quiet and not (save.get("tasks") is not None and daily.status(save, now)["rest"]):
         for i, slot in enumerate(ad_slots(now.date(), prof)):
@@ -400,14 +503,14 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
             sent_ch.append(ch["id"])
             send("⏱️ FOCUS CHALLENGE — window open",
                  f"Start a {ch['minutes']}-min session before {ch['end']:%I:%M %p} → {EV.prize_label(ch['kind'], ch['val'])}. "
-                 "Open the app, pick a task, hit Start.", 4, ["stopwatch"])
+                 "Open the app, pick a task, hit Start.", 3, ["stopwatch"])
     del sent_ch[:-30]
 
     sent_ev = mem.setdefault("events", [])
     for e in EV.active(now):  # random live events — the reason to open the app right now
         if e["id"] not in sent_ev and not quiet and AL._seq("ev", e["id"]) not in queued:
             sent_ev.append(e["id"])
-            send(f"🎉 {e['title']}", EV.push_text(e, now), 4, ["tada"])
+            send(f"🎉 {e['title']}", EV.push_text(e, now), 3, ["tada"])
     del sent_ev[:-30]
 
     open_keys = {t["key"] for t in tasks}

@@ -10537,10 +10537,34 @@ with tab_set:
             st.caption("No push on iPhone? Remove and re-add the topic in the ntfy app, and check Settings → "
                        "Notifications → ntfy (banners on, delivery Immediate, not filtered by a Focus).")
         with st.container(border=True):
+            st.markdown("#### 📧 Last-resort email")
+            st.caption(f"When the pushes don't land: a task inside its last 30 minutes with no timer time on it in 3 "
+                       f"hours, or a zero day at 9:30 PM, also comes by email (once each). Pushes now escalate (early "
+                       f"ones quiet, the last ones loud), soft ones are capped at {AL.SOFT_BUDGET} a day and stand down "
+                       f"while you work, and the last-hour ones carry a 😴 15 min button ({AL.SNOOZES_A_DAY} a day).")
+            with st.form("esc_email", border=False):
+                em = st.text_input("Email for last calls", value=state["settings"].get("escalate_email", ""),
+                                   placeholder="you@example.com (empty = off)")
+                if st.form_submit_button("Save"):
+                    em = (em or "").strip()
+                    if em and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", em):
+                        st.error("That doesn't look like an email address.")
+                    else:
+                        state["settings"]["escalate_email"] = em
+                        save_state(state)
+                        flash("📧 Last-resort email " + ("on." if em else "off."))
+                        st.rerun()
+            if state["settings"].get("escalate_email") and topic and st.button("Send a test email"):
+                ok = push(topic, "📧 Deadline or Die: test", "This is what a last call looks like when the phone "
+                          "didn't get through.", priority=3, tags=["email"], click=app_link(),
+                          email=state["settings"]["escalate_email"])
+                st.toast("📧 Sent: check your inbox (and spam)." if ok else "ntfy didn't accept it.",
+                         icon=None if ok else "⚠️")
+        with st.container(border=True):
             st.markdown("#### 🚦 Focus nudges")
             st.caption("Pushes in your work hours that name one task and carry a ▶️ Start button (opens the app with "
-                       "the timer running). They skip while a timer runs, stop once you hit your daily focus goal, "
-                       "and get louder if you ignore them.")
+                       "the timer running). They skip while a timer runs and for a while after, stop once you hit "
+                       "your daily focus goal, and stay quiet: the deadline pushes are the loud ones.")
             nc = NU.cfg(state)
             ss = state["settings"]
             every = st.segmented_control("How often", list(NU.EVERY_OPTS), default=nc["nudge_every"],

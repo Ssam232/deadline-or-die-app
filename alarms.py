@@ -27,25 +27,29 @@ from notify import SERVER
 MIN_LEAD = 20          # seconds: ntfy needs ≥10 s of delay; anything sooner is sent by the live nagger instead
 HORIZON = timedelta(hours=47)
 TASK_STAGES = [  # minutes before the deadline, priority, quiet-hours ok, title
-    (6 * 60, 4, False, "🟡 6 hours left"),
-    (2 * 60, 5, False, "🔴 2 HOURS LEFT"),
-    (60, 5, False, "🔴 1 HOUR LEFT"),
+    # 📈 they escalate: early ones arrive quietly (2 = no sound), only the last two are max (Time Sensitive on iOS)
+    (6 * 60, 2, False, "🟡 6 hours left"),
+    (2 * 60, 3, False, "🔴 2 HOURS LEFT"),
+    (60, 4, False, "🔴 1 HOUR LEFT"),
     (30, 5, True, "☠️ 30 min. FINAL WARNING."),
     (10, 5, True, "☠️ 10 MIN"),
 ]
-PRAYER_STAGES = [  # minutes before the window ends (None = when it opens), priority, title
+SOFT_BUDGET = 6  # 🎯 "nice to have" pushes a day (nudges, challenges, events, early task stages, journal…)
+QUIET_AFTER_WORK = timedelta(minutes=45)  # no soft pushes this soon after a session ends
+SOFT_KINDS = {"nudge", "ch", "ev", "qw", "qb", "lights"}  # (the journal has its own short ladder)
+PRAYER_STAGES = [  # minutes before the window ends (None = when it opens), priority, title — 📈 escalating
     (None, 3, "🕌 {n} time"),
-    (45, 4, "🕌 {n} ends in 45 min"),
-    (20, 5, "⏳ {n} ends in 20 min"),
+    (45, 3, "🕌 {n} ends in 45 min"),
+    (20, 4, "⏳ {n} ends in 20 min"),
     (10, 5, "⏳ {n} ends in 10 min"),
-    (0, 4, "🕌 {n} window closed"),
+    (0, 2, "🕌 {n} window closed"),
 ]
 QUIET = (23, 7)
 # 📓 Evening journal reminders, minutes after midnight of the day it's for (it locks at 4 AM the next morning):
-# hourly from 8 PM, every 30 min from 10 PM, then a last call at 3:45. Priority stays ≤ 4 so a sleep Focus still
+# Priority stays ≤ 4 so a sleep Focus still
 # silences the late ones.
-JOURNAL_LADDER = ([(h * 60, 3) for h in (20, 21)] + [(m, 3) for m in range(22 * 60, 24 * 60, 30)]
-                  + [(m, 4) for m in range(24 * 60, 28 * 60, 30)] + [(27 * 60 + 45, 4)])
+# 🤫 Four a night, not fifteen: 9 PM, 11 PM, 1 AM, and the 3:45 last call (each only while it's still open).
+JOURNAL_LADDER = [(21 * 60, 2), (23 * 60, 3), (25 * 60, 3), (27 * 60 + 45, 4)]
 
 
 def _quiet(dt: datetime) -> bool:
@@ -77,7 +81,8 @@ TO = {"q": "mission", "qb": "mission", "qw": "mission", "z": "mission", "sl": "m
 def _alarm(key, at, title, msg, prio, tags, wanted, go=None):
     """go=(task id or 'new', minutes) adds a ▶️ Start button that opens the app with that timer running."""
     return {"seq": _seq(*key), "at": at, "title": title, "message": msg, "priority": prio, "tags": tags,
-            "wanted": bool(wanted), "go": go, "to": TO.get(key[0])}
+            "wanted": bool(wanted), "go": go, "to": TO.get(key[0]), "k": key[0],
+            "stage": key[3] if key[0] == "task" and len(key) > 3 else None}
 
 
 def _prayers(save: dict, d: date, now: datetime) -> list[dict]:
@@ -121,7 +126,7 @@ def _daily_reminders(save: dict, d: date, now: datetime) -> list[dict]:
             last = i == len(times) - 1
             msg = (("Last one for today — " if last else "") + f"#{k} of {n} should be done by now. Tap +1 when it is."
                    if n > 1 else "Not done yet today. Tap +1 when it is.")
-            out.append(_alarm(("rem", h["id"], d, hm), at, h["name"], msg, 4 if last else 3, ["bell"],
+            out.append(_alarm(("rem", h["id"], d, hm), at, h["name"], msg, 3 if last else 2, ["bell"],  # 🤫 quiet
                               not rest and count < k))
     return out
 
@@ -152,8 +157,9 @@ def _tasks(save: dict, now: datetime) -> list[dict]:
                     title, msg = V.task_title(t["title"], mins, len(live) - 1), V.bundle_body(live, mins, day)
                 else:
                     title, msg = V.task_title(t["title"], mins), V.task_body(t, mins, day)
+                left_ = int(min(50, max(10, int(t.get("minutes") or 30) - int(float(t.get("focus_min") or 0)))))
                 out.append(_alarm(("task", t["id"], t["deadline"], mins), at, title, msg, prio, ["rotating_light"],
-                                  t is lead))  # only the lead carries the stage; the rest are folded into it
+                                  t is lead, (t["id"], left_)))  # only the lead carries the stage; the rest fold into it
     return out + _blocks(save, now)
 
 
@@ -193,6 +199,30 @@ def _left_until(save: dict, d: date, tz, hh: int, mm: int) -> str:
     return f"{h:g} hour{'s' * (h != 1)}"
 
 
+def _day_facts(save: dict, d: date, at: datetime, close: str) -> str:
+    """📊 Your own numbers for a zero-day push: last week's same day by this hour, and the streak on the line."""
+    wk = d - timedelta(days=7)
+    n = 0
+    for t in save.get("tasks", []):
+        ca = t.get("completed_at")
+        if t.get("status") in ("done", "redeemed") and ca:
+            try:
+                c_ = datetime.fromisoformat(ca)
+            except ValueError:
+                continue
+            c_ = c_ if c_.tzinfo else c_.replace(tzinfo=at.tzinfo)
+            c_ = c_.astimezone(at.tzinfo)
+            if c_.date() == wk and c_.time() <= at.time():
+                n += 1
+    bits = []
+    if n:
+        bits.append(f"Last {wk:%A} you'd finished {n} by now.")
+    ds = int(save.get("day_streak") or 0)
+    if ds >= 2:
+        bits.append(f"Your {ds}-day streak ends at {close}.")
+    return " ".join(bits)
+
+
 def _day(save: dict, d: date, now: datetime) -> list[dict]:
     if "tasks" not in save:
         return []
@@ -200,7 +230,7 @@ def _day(save: dict, d: date, now: datetime) -> list[dict]:
     c = daily.cfg(save)
     qd = daily.qualify_deadline(save, d, now.tzinfo)
     mid = _close_word(save, d, now.tzinfo)  # 🌙 when the day scores
-    for mins, prio in ((60, 4), (30, 5), (10, 5)):
+    for mins, prio in ((60, 3), (30, 4), (10, 5)):
         title, msg = V.qualify(mins, _hm(qd), c["qualify_fuel"], c["qualify_penalty"], d.isoformat())
         out.append(_alarm(("q", d, mins), qd - timedelta(minutes=mins), title, msg, prio, ["vertical_traffic_light"],
                           not rest and not daily.qualified(save, d) and not daily.qualify_optional(d)))
@@ -226,8 +256,10 @@ def _day(save: dict, d: date, now: datetime) -> list[dict]:
                               title, msg, 3, ["vertical_traffic_light"], not rest and not daily.qualified(save, d)))
     zero = (not rest and d.weekday() not in daily.WEEKEND and not daily.finished_on(save, d)
             and not daily.slice_worked(save, d) and not C.attended_on(save, d))  # weekends optional; slices/showing up count
-    for stage, (hh, mm, prio) in enumerate(((18, 0, 4), (20, 0, 5), (21, 30, 5))):
-        title, msg = V.zero_day(stage, mid, _left_until(save, d, now.tzinfo, hh, mm), c["zero_day_penalty"], d.isoformat())
+    for stage, (hh, mm, prio) in enumerate(((18, 0, 3), (20, 0, 4), (21, 30, 5))):
+        at_ = datetime.combine(d, datetime.min.time(), now.tzinfo).replace(hour=hh, minute=mm)
+        title, msg = V.zero_day(stage, mid, _left_until(save, d, now.tzinfo, hh, mm), c["zero_day_penalty"], d.isoformat(),
+                                _day_facts(save, d, at_, mid))
         out.append(_alarm(("z", d, hh), datetime.combine(d, datetime.min.time(), now.tzinfo).replace(hour=hh, minute=mm),
                           title, msg, prio, ["warning"], zero))
     stake, lines = DL.at_stake(save, d)
@@ -309,7 +341,7 @@ def _live(save: dict, now: datetime, prof: dict | None) -> list[dict]:
         for ch in EV.focus_challenges(d, tz):
             out.append(_alarm(("ch", ch["id"]), ch["start"], "⏱️ FOCUS CHALLENGE — window open",
                               f"Start a {ch['minutes']}-min session before {_hm(ch['end'])} → "
-                              f"{EV.prize_label(ch['kind'], ch['val'])}. Open the app, pick a task, hit Start.", 4,
+                              f"{EV.prize_label(ch['kind'], ch['val'])}. Open the app, pick a task, hit Start.", 3,
                               ["stopwatch"], ch["id"] not in ch_claims, ("new", ch["minutes"])))
     return out
 
@@ -390,8 +422,57 @@ def plan(save: dict, now: datetime, prof: dict | None = None) -> list[dict]:
     for d in (now.date() - timedelta(days=1), now.date(), now.date() + timedelta(days=1)):
         out += _journal(save, d, now)
     out += _commitments(save, now)
+    _quiet_while_working(save, now, out)
+    _budget(out)
     lo, hi = now + timedelta(seconds=MIN_LEAD), now + HORIZON
     return [a for a in out if lo <= a["at"] <= hi]
+
+
+def _soft(a: dict) -> bool:
+    """Nice-to-have pushes: the ones a daily budget and your focus can silence. Deadline stages from 1 h in,
+    qualifying, the zero-day ladder, commitments, prayers, your own reminders and the timer always go (quietly,
+    where they're routine)."""
+    return a.get("k") in SOFT_KINDS or (a.get("k") == "task" and (a.get("stage") or 0) >= 360)
+
+
+def _quiet_while_working(save: dict, now: datetime, out: list[dict]) -> None:
+    """🤫 While a timer runs, and for a while after a session, the soft pushes stand down; so does the deadline
+    ladder of the task you're timing (except its last 10 minutes)."""
+    busy = NU.timer_busy_until(save, now)
+    tm = save.get("timer") or {}
+    log = [x for x in save.get("focus_log", []) if x.get("start")]
+    ends = []
+    for x in log[-30:]:
+        try:
+            st_ = datetime.fromisoformat(x["start"])
+            ends.append((st_ if st_.tzinfo else st_.replace(tzinfo=now.tzinfo)) + timedelta(minutes=float(x.get("min") or 0)))
+        except (TypeError, ValueError):
+            continue
+    for a in out:
+        if not a["wanted"]:
+            continue
+        if busy and a["at"] < busy and (_soft(a) or (a.get("k") == "task" and tm.get("task_id")
+                                                     and a["seq"] in _task_seqs(tm["task_id"], save) and a.get("stage") != 10)):
+            a["wanted"] = False
+        elif _soft(a) and any(e <= a["at"] < e + QUIET_AFTER_WORK for e in ends):
+            a["wanted"] = False
+
+
+def _task_seqs(tid: str, save: dict) -> set:
+    t = next((x for x in save.get("tasks", []) if x.get("id") == tid), None)
+    return {_seq("task", tid, t["deadline"], m) for m, *_ in TASK_STAGES} if t else set()
+
+
+def _budget(out: list[dict]) -> None:
+    """🎯 At most SOFT_BUDGET soft pushes a day: the most urgent win, ties to the earlier one. Judged on the whole day
+    (past ones included), so the pick doesn't shift as the day goes on."""
+    by_day: dict = {}
+    for a in out:
+        if a["wanted"] and _soft(a):
+            by_day.setdefault(a["at"].date(), []).append(a)
+    for day_ in by_day.values():
+        for a in sorted(day_, key=lambda a: (-a["priority"], a["at"]))[SOFT_BUDGET:]:
+            a["wanted"] = False
 
 
 def _sig(a: dict) -> str:
@@ -429,6 +510,15 @@ def diff(alarms: list[dict], posted: dict, now: datetime) -> tuple[list[dict], l
 FAILED: set[str] = set()  # seqs whose last send failed (e.g. rate-limited) — the app drops them from its map to retry
 
 
+ACK_SUFFIX = "-ack"  # 😴 taps on "15 min" land here (a second topic only the nagger reads)
+SNOOZES_A_DAY = 3
+
+
+def snoozable(a: dict) -> bool:
+    """The pushes worth answering: a deadline in its last hour, qualifying, the zero-day ladder."""
+    return (a.get("k") == "task" and (a.get("stage") or 999) <= 60) or a.get("k") in ("q", "z")
+
+
 def send(topic: str, post: list[dict], cancel: list[dict], click: str | None = None, server: str = SERVER) -> list[str]:
     """Fire the HTTP calls (in parallel). Returns the sequence IDs that failed (also added to FAILED)."""
     import requests
@@ -447,6 +537,11 @@ def send(topic: str, post: list[dict], cancel: list[dict], click: str | None = N
                 go = f"{click}{'&' if '?' in click else '?'}go={tid}&m={int(mins)}"
                 body["actions"] = [{"action": "view", "label": f"▶️ Start {int(mins)} min", "url": go, "clear": True},
                                    {"action": "view", "label": "Open app", "url": click, "clear": True}]
+        if snoozable(a):  # 😴 answer it: snoozing comes back in 15 min (the nagger reads the ack topic)
+            body.setdefault("actions", []).append(
+                {"action": "http", "label": "😴 15 min", "url": f"{base}/{topic}{ACK_SUFFIX}", "method": "POST",
+                 "body": f"snooze {a['seq']} {a['title'][:80]}", "clear": True})
+            body["actions"] = body["actions"][-3:]  # ntfy shows at most 3
         return requests.post(base, json=body, timeout=10).status_code < 300
 
     def do_cancel(a):
