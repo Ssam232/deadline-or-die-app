@@ -8548,7 +8548,8 @@ def theme_css(state: dict) -> str:
 [data-testid="stButtonGroup"] button[aria-checked="true"] *{{color:{acc}!important}}
 [data-testid="stSlider"] [role="slider"]{{background-color:{acc}!important}}
 [data-testid="stSliderThumbValue"]{{color:{acc}!important}}
-a{{color:{acc}}}
+a,[data-testid="stMarkdownContainer"] a,[data-testid="stMarkdownContainer"] a:visited{{color:{acc}!important}}
+[data-testid="stTabs"] .react-aria-SelectionIndicator,[role="tablist"] .react-aria-SelectionIndicator{{background-color:{acc}!important;border-color:{acc}!important}}
 {kit_css(kit) if kit else ""}
 </style>"""
 
