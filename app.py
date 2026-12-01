@@ -680,6 +680,17 @@ def load_state() -> dict:
     return state
 
 
+def note_sync_errors(errs: list[str]) -> None:
+    """🤫 Notion hiccups are logged quietly (Settings → Boards shows the last few), never as a banner on the page."""
+    if not errs:
+        return
+    log = st.session_state.setdefault("_notion_log", [])
+    stamp = now().astimezone(TZ).strftime("%a %I:%M %p")
+    for e in dict.fromkeys(errs):
+        log.append((stamp, str(e)[:240]))
+    del log[:-20]
+
+
 def _push_tasks(n: Notion, ids: dict, state: dict, _retry: bool = True) -> list[str]:
     errors = _push_tasks_once(n, ids, state)
     if _retry and any("is not a property that exists" in e for e in errors):
@@ -729,6 +740,10 @@ def _push_tasks_once(n: Notion, ids: dict, state: dict) -> list[str]:
                 t.pop("sync_page", None)
                 upsert_task(n, ids["tasks_db"], t, goal)
             except NotionError as e:
+                if "archived" in str(e) and t["status"] != "open":
+                    # 🗑️ finished or dropped, and its Notion row is in the trash: that's where it was headed anyway
+                    t["notion_burned"] = now().isoformat()
+                    continue
                 t["_push_fail"] = "new row" if "archived" in str(e) else ""  # even a brand-new row was refused
                 errors.append(f"{t['title']}: {e}")
                 continue
@@ -1190,8 +1205,7 @@ def save_state(state: dict) -> None:
             except Exception:
                 _saver().dirty = True
                 raise
-            if errs:
-                flash("⚠️ Some tasks didn't sync to Notion: " + "; ".join(list(dict.fromkeys(errs))[:3]), "warning")
+            note_sync_errors(errs)
             return
         _saver().submit(state, snapshot, (get_secret("NOTION_TOKEN"), ids, out_map, get_secret("APP_URL"), in_map,
                                           jr_map))
@@ -1648,6 +1662,8 @@ def retire_stale_timer(state: dict) -> None:
     what an unconfirmed stop would: up to FINISH_GRACE past the flag. A forgotten timer can't hold deadlines or days."""
     tm = state.get("timer")
     if not tm or not tm.get("start"):
+        return
+    if timer_overtime_close(state):  # timed session more than OT_ROLL min past its flag: planned time logged
         return
     ts = now().timestamp()
     eff = PM.effective_elapsed(tm, ts)
@@ -6109,6 +6125,8 @@ def _timer_controls(state: dict) -> None:
     tm = state.get("timer")
     if not tm:
         return
+    if timer_overtime_close(state):  # more than OT_ROLL min of overtime: cancelled, planned time logged
+        st.rerun(scope="app")
     t = next((x for x in state["tasks"] if x["id"] == tm["task_id"]), None)
     start = parse_dt(tm["start"])
     work, brk = tm.get("work"), tm.get("brk")
@@ -6196,13 +6214,10 @@ def _timer_controls(state: dict) -> None:
         if st.button(f"🌊 In the zone? +{FLOW_STEP} min", use_container_width=True, key="tm_ext",
                      help=f"Keep going while it flows. Extra minutes pay a small flow bonus (+1 per {FLOW_COIN_PER} "
                           f"min) and the whole thing logs as one block, so a 50 + 15 counts as your 1-hour block."):
-            tm["planned"] += FLOW_STEP
-            tm["ext"] = tm.get("ext", 0) + FLOW_STEP
-            if ph == "done":  # finished already: the extension starts from now, not from the old finish line
-                tm["skipped"] = tm.get("skipped", 0.0) - max(0.0, (eff - PM.wall_minutes(
-                    tm["planned"] - FLOW_STEP, work, brk)) * 60)
+            roll = _extend_timed(tm, eff)
             save_state(state)
-            st.toast(f"Flow mode: +{FLOW_STEP} min. Ride it.", icon="🌊")
+            st.toast(f"Flow mode: +{FLOW_STEP} min" + (f", and your {roll} min of overtime rolled in" if roll else "")
+                     + ". Ride it.", icon="🌊")
             st.rerun(scope="app")
     ot_ = overtime(tm, eff)
     if st.session_state.get("tm_over_ask") and ot_ > FINISH_GRACE:  # 🏁 long past the flag: were you still at it?
@@ -6232,6 +6247,7 @@ def _timer_controls(state: dict) -> None:
 
 FINISH_GRACE = 15   # minutes past the chequered flag that count on their own (finishing a thought)
 OVERTIME_MAX = 60   # past that, they count only if you confirm you were still working, up to an hour over
+OT_ROLL = 10        # 🌊 overtime up to this rolls into flow when you extend; past it the session closes itself
 
 
 def overtime(tm: dict, eff: float) -> float:
@@ -6247,6 +6263,46 @@ def session_minutes(tm: dict, eff: float, confirmed: bool = False) -> float:
     return min(PM.credited(tm, eff), tm["planned"] + extra + tm.get("over_total", 0.0))
 
 
+def _extend_timed(tm: dict, eff: float) -> int:
+    """🌊 +FLOW_STEP on a timed session. Still running: the finish line moves out. Already in overtime (up to
+    OT_ROLL min): that overtime rolls into the flow block, so it's kept as work and you still get the full
+    FLOW_STEP from now. Returns the minutes rolled in."""
+    work, brk = tm.get("work"), tm.get("brk")
+    ph, _ = PM.phase(eff, work, brk, tm["planned"])
+    roll = 0
+    if ph == "done":
+        ot = overtime(tm, eff)
+        if ot <= OT_ROLL:
+            roll = math.ceil(ot)  # whole minutes, so the new finish line sits a full FLOW_STEP ahead
+        else:  # (shouldn't happen: past OT_ROLL the session closes itself) start the extension from now
+            tm["skipped"] = tm.get("skipped", 0.0) - max(0.0, (eff - PM.wall_minutes(tm["planned"], work, brk)) * 60)
+    tm["planned"] += FLOW_STEP + roll
+    tm["ext"] = tm.get("ext", 0) + FLOW_STEP + roll
+    return roll
+
+
+def timer_overtime_close(state: dict) -> bool:
+    """⏹️ A timed session more than OT_ROLL min past its flag (with no 🌊 extension) cancels the overtime: it stops
+    and logs the planned time only. Returns True if it closed the timer."""
+    tm = state.get("timer")
+    if not tm or tm.get("flow") or not tm.get("start"):
+        return False
+    eff = PM.effective_elapsed(tm, now().timestamp())
+    if overtime(tm, eff) <= OT_ROLL:
+        return False
+    t = next((x for x in state["tasks"] if x["id"] == tm.get("task_id")), None)
+    mins = min(PM.credited(tm, eff), tm["planned"] + tm.get("over_total", 0.0))
+    state.pop("timer", None)
+    st.session_state.pop("tm_over_ask", None)
+    if mins >= 1 and t:
+        _log_session(state, t, parse_dt(tm["start"]), mins, tm)
+    else:
+        save_state(state)
+    flash(f"⏹️ Overtime ran past {OT_ROLL} min on *{t['title'] if t else 'a task'}*, so it was cancelled: the timer "
+          f"stopped and logged your planned {int(mins)} min.", "info")
+    return True
+
+
 def timer_keep_going(state: dict) -> None:
     """🌊 The 'keep going' answer, wherever it's pressed: a flow check-in → next check-in; a timed session → +15."""
     tm = state.get("timer")
@@ -6257,12 +6313,7 @@ def timer_keep_going(state: dict) -> None:
         tm["check"] = int(eff) + int(tm.get("every") or FLOW_AGAIN)
         tm["period"] = tm.get("period", 0) + 1
     else:
-        ph, _ = PM.phase(eff, tm.get("work"), tm.get("brk"), tm["planned"])
-        tm["planned"] += FLOW_STEP
-        tm["ext"] = tm.get("ext", 0) + FLOW_STEP
-        if ph == "done":  # finished already: the extension starts from now, not from the old finish line
-            tm["skipped"] = tm.get("skipped", 0.0) - max(0.0, (eff - PM.wall_minutes(
-                tm["planned"] - FLOW_STEP, tm.get("work"), tm.get("brk"))) * 60)
+        _extend_timed(tm, eff)
     save_state(state)
 
 
@@ -6274,6 +6325,8 @@ def timer_stop_log(state: dict, confirmed: bool | None = None) -> bool:
         return True
     t = next((x for x in state["tasks"] if x["id"] == tm["task_id"]), None)
     eff = PM.effective_elapsed(tm, now().timestamp())
+    if timer_overtime_close(state):  # past OT_ROLL: overtime cancelled, planned time logged
+        return True
     if confirmed is None and overtime(tm, eff) > FINISH_GRACE:
         return False
     mins = session_minutes(tm, eff, bool(confirmed))
@@ -6640,7 +6693,7 @@ svg{{width:100%;max-width:{660 if big else 340}px;height:auto;display:block}}
  <text id="pitl" font-size="6" font-weight="700" fill="#2ec4b6" text-anchor="middle" opacity="0">PIT</text>
  <text id="t" x="146" y="164" text-anchor="end"></text>
  <text id="p" x="154" y="160" text-anchor="start"></text>
- <g id="car"><circle id="halo" r="10" fill="#f5c518"/>{sprite}</g>
+ <g id="car"><circle id="halo" r="10" fill="{acc}"/>{sprite}</g>
 </svg><div id="flag"><i></i><b></b></div><div id="s"></div><div class="bt"><button onclick="{pop}" title="Open the clock in its own small window">⧉ Pop out</button><button id="fw" onclick="dodFocus(false)" title="Just the timer, filling this browser tab">▣ Fill tab</button><button id="fs" onclick="dodFocus(true)" title="Just the timer, filling the whole screen">⛶ Full screen</button></div></div>
 <script>
 // sounds mix with your music instead of pausing it (iOS 17+ audio session; harmless elsewhere)
@@ -6776,9 +6829,8 @@ function frame(){{
     p.textContent='🟢 Pit out?';s.textContent='Break’s up. Pit out to start the next stint.';}}
   else if(ph==='done'){{t.textContent='+'+mmss((e-WALL)*60000);t.style.fill='#ff6a5c';trail.style.stroke=ACC;
     const ov=e-WALL;p.textContent=ov<.5?'🏁 Chequered flag':'🏁 Overtime';
-    s.textContent=ov<{FINISH_GRACE}?'Done! Extra time counts while you finish up. Stop & log when you are.'
-     :ov<{OVERTIME_MAX}?'Still going? When you stop you’ll confirm you were working, then it all counts.'
-     :'An hour over: overtime stops counting here. Stop & log.';}}
+    s.textContent=ov<{OT_ROLL}?'Done! Tap 🌊 In the zone and this overtime rolls into flow. At +{OT_ROLL}:00 it’s cancelled and your planned '+T+' min are logged.'
+     :'Overtime cancelled: logging your planned '+T+' min.';}}
   else if(pit){{t.textContent=mmss(left);t.style.fill='#2ec4b6';trail.style.stroke=ACC;
     p.textContent='🔧 Pit stop';s.textContent='Tyres, water, stretch. No phone in the pit lane.';}}
   else if(FL){{t.textContent=mmss(e*60000);t.style.fill=e>=CHK?'#29e3ff':ACC;trail.style.stroke=ACC;
@@ -7573,7 +7625,7 @@ P.addEventListener('click',function(ev){
 })();</script>""" % (json.dumps(VIEW_KEYS), json.dumps(VIEW_IN_COLUMNS))
 
 CSS = """<style>
-:root{--y:#f5c518;--r:#e10600;--t:#2ec4b6;--panel:#1b1f27;--line:#2c313c;--muted:#8b909c}
+:root{--y:#f5c518;--y-rgb:245,197,24;--r:#e10600;--t:#2ec4b6;--panel:#1b1f27;--line:#2c313c;--muted:#8b909c}
 .block-container{max-width:1280px;padding-top:2.6rem}
 .st-key-rail [data-testid="stVerticalBlockBorderWrapper"],.st-key-rail>div{gap:.9rem}
 [data-testid="stBaseButton-primary"] *,[data-testid="stBaseButton-primaryFormSubmit"] *{color:#14171d!important;font-weight:700}
@@ -7783,8 +7835,8 @@ CSS = """<style>
 .dod-sub{font-weight:700;font-size:.9rem;display:flex;gap:8px;align-items:baseline;margin:0 0 .2rem}
 .dod-sub.red{color:#ff6b63}.dod-sub span{font-weight:500;color:var(--muted)}
 .dod-next{position:relative;border-radius:16px;padding:16px 18px 14px;margin:0 0 .5rem;overflow:hidden;
-  background:linear-gradient(135deg,rgba(245,197,24,.16),rgba(245,197,24,.03) 55%,transparent),#141821;
-  border:1px solid rgba(245,197,24,.35);animation:dodIn .35s ease-out both}
+  background:linear-gradient(135deg,rgba(var(--y-rgb),.16),rgba(var(--y-rgb),.03) 55%,transparent),#141821;
+  border:1px solid rgba(var(--y-rgb),.35);animation:dodIn .35s ease-out both}
 .dod-next::after{content:"";position:absolute;right:-30px;top:-30px;width:140px;height:140px;opacity:.07;
   background:repeating-conic-gradient(#fff 0 25%,transparent 0 50%) 0 0/22px 22px;transform:rotate(12deg)}
 .dod-next .k{color:var(--y);font-size:.8rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
@@ -7849,26 +7901,26 @@ CSS = """<style>
 .dod-season .hd b{font-family:'Saira Semi Condensed',system-ui,sans-serif;font-size:1.05rem;color:#ece8df}
 .dod-season .hd span{margin-left:auto;color:var(--muted);font-size:.8rem}
 .dod-season .bar{height:6px;border-radius:3px;background:var(--track,#262b36);overflow:hidden;margin:7px 0 6px}
-.dod-season .bar i{display:block;height:100%;background:linear-gradient(90deg,#f5c518,#ff9f1c);border-radius:3px}
+.dod-season .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--y),rgba(var(--y-rgb),.6));border-radius:3px}
 .dod-season .pts{font-size:.86rem;color:#d6d2c8}.dod-season .pts b{color:#ece8df}
 .dod-season .chips,.dod-season .cab{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap}
 .dod-season .chips span,.dod-season .cab span{font-size:.75rem;color:var(--muted);background:var(--card,#141821);
   border:1px solid var(--line);border-radius:999px;padding:2px 9px}
-.dod-season .cab span{color:#f5c518;border-color:#5a4a12}
+.dod-season .cab span{color:var(--y);border-color:rgba(var(--y-rgb),.35)}
 .dod-season .why{color:var(--muted);font-size:.74rem;margin-top:6px}
 .st-key-car_card [data-testid^="stBaseButton-tertiary"],.st-key-card_goals_today [data-testid^="stBaseButton-tertiary"]{
   color:var(--muted);font-size:.85rem;padding:0;min-height:0}
 .st-key-drop_reveal{animation:dodDropOut .6s ease-in 4.8s both;overflow:hidden}
 .dod-drop{display:flex;gap:14px;align-items:center;padding:12px 16px;border:1px solid var(--y);border-radius:14px;
-  background:radial-gradient(120% 160% at 0% 50%,rgba(245,197,24,.16),transparent 60%),#141821;
-  box-shadow:0 0 0 1px rgba(245,197,24,.15),0 10px 30px -10px rgba(245,197,24,.35)}
+  background:radial-gradient(120% 160% at 0% 50%,rgba(var(--y-rgb),.16),transparent 60%),#141821;
+  box-shadow:0 0 0 1px rgba(var(--y-rgb),.15),0 10px 30px -10px rgba(var(--y-rgb),.35)}
 .dod-drop-box{font-size:2.3rem;animation:dodDropPop .7s cubic-bezier(.2,1.6,.4,1) both}
 .dod-drop-k{color:var(--muted);font-size:.8rem;text-transform:uppercase;letter-spacing:.06em}
 .dod-drop-v{font-size:1.1rem;color:#ece8df;animation:dodIn .4s ease-out .25s both}.dod-drop-v b{color:var(--y)}
 @keyframes dodDropPop{0%{transform:scale(.3) rotate(-18deg);opacity:0}60%{transform:scale(1.25) rotate(8deg);opacity:1}
   100%{transform:none}}
 @keyframes dodDropOut{from{opacity:1;max-height:200px}to{opacity:0;max-height:0;margin:0;padding:0}}
-.dod-shield span.hot{border-color:var(--y);color:#ece8df;background:rgba(245,197,24,.08)}
+.dod-shield span.hot{border-color:var(--y);color:#ece8df;background:rgba(var(--y-rgb),.08)}
 .st-key-audio_session{position:absolute!important;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
 .dod-ci{margin:-.2rem 0 .1rem}.dod-ci .m{color:var(--muted);font-size:.85rem;margin-left:4px}
 .st-key-card_checkin [data-testid="stButtonGroup"] button,.st-key-card_closeday [data-testid="stButtonGroup"] button,
@@ -7917,7 +7969,7 @@ details.dod-rc[open]>summary .dod-rc-t{display:none}
 .dod-rc-empty{color:var(--muted);font-size:.9rem}
 /* ── the loading screen (sign-in check + first load) ── */
 .dod-load{min-height:72vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
-  background:radial-gradient(60% 45% at 50% 42%,rgba(245,197,24,.07),transparent 70%);animation:dodIn .35s ease-out both}
+  background:radial-gradient(60% 45% at 50% 42%,rgba(var(--y-rgb),.07),transparent 70%);animation:dodIn .35s ease-out both}
 .st-key-jump_js{position:absolute;height:0;overflow:hidden}
 .dod-load.cover{position:fixed;inset:0;z-index:999980;min-height:100vh;background-color:#12151c;
   animation:dodCoverOut .01s 20s forwards}  /* safety: never covers the app for more than 20 s */
@@ -7932,11 +7984,11 @@ details.dod-rc[open]>summary .dod-rc-t{display:none}
   64%,100%{background:#2a1012;box-shadow:inset 0 0 0 2px #3a1416}}
 .dod-load-title{font-family:'Saira Semi Condensed',system-ui,sans-serif;font-weight:800;font-style:italic;
   font-size:clamp(1.6rem,6vw,2.4rem);letter-spacing:.02em;color:#ece8df}
-.dod-load-title b{color:#f5c518}
+.dod-load-title b{color:var(--y)}
 .dod-load-track{position:relative;width:min(340px,82vw);height:54px;border-radius:12px;overflow:hidden;
   background:#1a1d24;border:1px solid #2c313c}
 .dod-load-track::before{content:'';position:absolute;left:0;right:0;top:50%;height:3px;margin-top:-1.5px;
-  background:repeating-linear-gradient(90deg,#f5c518 0 22px,transparent 22px 44px);opacity:.55;
+  background:repeating-linear-gradient(90deg,var(--y) 0 22px,transparent 22px 44px);opacity:.55;
   animation:dodRoad .45s linear infinite}
 .dod-load-track::after{content:'';position:absolute;right:0;top:0;bottom:0;width:22px;
   background:conic-gradient(#ece8df 25%,#111 0 50%,#ece8df 0 75%,#111 0) 0 0/11px 11px;opacity:.85}
@@ -7981,8 +8033,8 @@ details.dod-rc[open]>summary .dod-rc-t{display:none}
 .dod-quote{margin-top:8px;padding:10px 12px;border-left:3px solid var(--y);font-style:italic;
   color:#d6d8dd;font-size:.92rem;background:rgba(255,255,255,.03);border-radius:0 8px 8px 0}
 .dod-quote span{display:block;font-style:normal;color:#8b909c;font-size:.8rem;margin-top:4px}
-.dod-start{margin:.2rem 0 .55rem;padding:9px 12px;border-radius:12px;border:1px solid rgba(245,197,24,.45);
-  background:linear-gradient(90deg,rgba(245,197,24,.12),rgba(245,197,24,.02));font-size:.95rem}
+.dod-start{margin:.2rem 0 .55rem;padding:9px 12px;border-radius:12px;border:1px solid rgba(var(--y-rgb),.45);
+  background:linear-gradient(90deg,rgba(var(--y-rgb),.12),rgba(var(--y-rgb),.02));font-size:.95rem}
 .dod-start b{color:var(--y)}.dod-start span{display:block;color:#b8bcc6;font-size:.84rem;margin-top:2px}
 .dod-quote.top{margin:-.2rem 0 .9rem;padding:6px 12px;font-size:.9rem;background:none}
 .dod-quote.top span{display:block;margin-top:2px}
@@ -8023,7 +8075,7 @@ body.dod-focus [data-testid="stTabPanel"],body.dod-focus [data-testid="stMain"],
 /* ⏱️ a running timer lives in a bar pinned to the top of every tab */
 .st-key-float_timer{position:fixed!important;top:8px;left:12px;right:60px;z-index:999995;width:auto!important;
   max-width:760px;margin:0 auto;background:rgba(20,23,30,.94);backdrop-filter:blur(8px);
-  border:1px solid rgba(245,197,24,.45);border-radius:14px;padding:4px 8px 4px 12px;box-shadow:0 8px 24px rgba(0,0,0,.45);
+  border:1px solid rgba(var(--y-rgb),.45);border-radius:14px;padding:4px 8px 4px 12px;box-shadow:0 8px 24px rgba(0,0,0,.45);
   bottom:auto!important;height:auto!important;max-height:64px;overflow:hidden;flex:none!important}
 body:has(.st-key-float_timer) [data-testid="stToolbarActions"]{display:none!important}
 .st-key-float_timer{transition:transform .25s ease,opacity .25s ease}
@@ -8228,12 +8280,58 @@ def active_kit(state: dict) -> dict | None:
     return kit if kit and kit.get("accent") else None
 
 
+PAINT_PREVIEW_S = 60  # 👀 a paint preview recolours the app for about a minute, then it's back to yours
+
+
+def paint_preview() -> str | None:
+    """The paint being previewed right now (this visit only), or None once its minute is up."""
+    pv = st.session_state.get("paint_preview")
+    if not pv or pv.get("k") not in THEMES:
+        return None
+    if time.time() >= pv.get("until", 0):
+        st.session_state.pop("paint_preview", None)
+        return None
+    return pv["k"]
+
+
+def start_paint_preview(k: str) -> None:
+    st.session_state["paint_preview"] = {"k": k, "until": time.time() + PAINT_PREVIEW_S}
+
+
+def wears_own_paint(state: dict) -> bool:
+    """🎨 Kits are the body (background, cards, fonts, corners, effects); paint is the colour on top. A fitted kit
+    wears its factory colour until you put one of your paints on it (then it keeps your paint through kit swaps)."""
+    return state.get("paint_mode") == "mine"
+
+
+def _contrast(a: str, b: str) -> float:
+    def lum(h):
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= .03928 else ((x + .055) / 1.055) ** 2.4 for x in c]
+        return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+    l1, l2 = sorted((lum(a), lum(b)), reverse=True)
+    return (l1 + .05) / (l2 + .05)
+
+
+def _lift(acc: str, bg: str) -> str:
+    """Brighten a paint just enough to read on a kit's background (a dark red on a black kit, say)."""
+    r, g, b = (int(acc[i:i + 2], 16) for i in (1, 3, 5))
+    for _ in range(12):
+        if _contrast(f"#{r:02x}{g:02x}{b:02x}", bg) >= 3:
+            break
+        r, g, b = (min(255, int(x + (255 - x) * .12)) for x in (r, g, b))
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
 def accent(state: dict) -> tuple[str, str]:
     kit = active_kit(state)
-    if kit:
-        return kit["accent"], kit["on"]
-    k = state.get("ui_theme", "phoenix")
+    pv = paint_preview()
+    if kit and not pv and not wears_own_paint(state):
+        return kit["accent"], kit["on"]  # the kit's factory colour
+    k = pv or state.get("ui_theme", "phoenix")
     _, acc, on, *_ = THEMES.get(k, THEMES["phoenix"])
+    if kit:
+        acc = _lift(acc, kit["bg"])
     return acc, on
 
 
@@ -8246,6 +8344,10 @@ def _kit_swatch(k: str, kit: dict) -> str:
     else:
         acc, bg, card, line, head, r, on, muted, app_bg = (kit["accent"], kit["bg"], kit["card"], kit["line"], kit["head"],
                                                            kit["radius"], kit["on"], kit["muted"], kit["app_bg"])
+        _st = globals().get("state")
+        if _st and wears_own_paint(_st):  # 🎨 your paint goes on every kit
+            _, acc, on, *_ = THEMES.get(_st.get("ui_theme", "phoenix"), THEMES["phoenix"])
+            acc = _lift(acc, bg)
     fs = ".62rem" if k == "arcade" else ".95rem"
     return (f"<div style='height:112px;border-radius:12px;overflow:hidden;border:1px solid #2c313c;background:{app_bg};"
             f"background-color:{bg};padding:12px;position:relative'>"
@@ -8265,8 +8367,10 @@ def render_kits(state: dict) -> None:
     lvl_now = level_of(state["xp"])
     with fold("kits", "🏁 Kits — restyle the whole app", False) as _fo:
         if _open(_fo):  # collapsed = not built (faster page, smaller download)
-            st.caption("A kit changes everything: background, cards, borders, fonts, corners and effects. "
-                       "Try any of them free before you buy.")
+            st.caption("A kit is the body: background, cards, borders, fonts, corners and effects. Each comes in its "
+                       "factory colour; any paint from the 🎨 Paint shop goes on top. Try any kit free before you buy."
+                       + (f" Shown in your **{THEMES.get(state.get('ui_theme', 'phoenix'), THEMES['phoenix'])[0]}**."
+                          if wears_own_paint(state) else ""))
             st.markdown("<style>@import url('" + _F + "&family=".join(k["fonts"] for k in KITS.values() if k.get("fonts"))
                         + "&display=swap');</style>", unsafe_allow_html=True)
             items = list(KITS.items())
@@ -8309,6 +8413,25 @@ def render_kits(state: dict) -> None:
                                 st.rerun()
 
 
+@st.fragment(run_every=3)
+def _paint_preview_banner() -> None:
+    """👀 Countdown for a paint preview; when the minute is up it puts your own colour back."""
+    pv = st.session_state.get("paint_preview")
+    if not pv:
+        return
+    left = int(pv.get("until", 0) - time.time())
+    if left <= 0 or pv.get("k") not in THEMES:
+        st.session_state.pop("paint_preview", None)
+        st.rerun(scope="app")
+    name, *_ = THEMES[pv["k"]]
+    _c1, _c2 = st.columns([5, 1], vertical_alignment="center")
+    _c1.info(f"👀 Previewing **{name}**: back to your colour in {left} s. Only you see this. "
+             "Buy it in Garage → 🎨 Paint shop.")
+    if _c2.button("Stop preview", key="paint_stop_top", use_container_width=True):
+        st.session_state.pop("paint_preview", None)
+        st.rerun(scope="app")
+
+
 def kit_css(kit: dict) -> str:
     h, sc = f"'{kit['head']}',system-ui,sans-serif", kit.get("head_scale")
     size = (f"h1{{font-size:calc(2.75rem*{sc})!important}}h2{{font-size:calc(2.25rem*{sc})!important}}"
@@ -8346,7 +8469,7 @@ def theme_css(state: dict) -> str:
     soft = f"rgba({r},{g},{b},.14)"
     imp = f"@import url('{_F}{kit['fonts']}&display=swap');" if kit else ""
     return f"""<style>{imp}
-:root{{--y:{acc}}}
+:root{{--y:{acc};--y-rgb:{r},{g},{b}}}
 [data-testid^="stBaseButton-primary"]{{background:{acc}!important;border-color:{acc}!important}}
 [data-testid^="stBaseButton-primary"] *{{color:{on}!important}}
 [data-testid="stTab"][aria-selected="true"],[data-testid="stTab"][aria-selected="true"] *{{color:{acc}!important}}
@@ -8631,6 +8754,8 @@ if st.session_state.get("nav", "🏁 Today") == "🏁 Today" or os.getenv("DOD_A
                 unsafe_allow_html=True)
 render_cluster(state)
 render_debt(state)
+if st.session_state.get("paint_preview"):
+    _paint_preview_banner()
 if st.session_state.get("kit_preview") in KITS:
     _pk = KITS[st.session_state["kit_preview"]]
     _c1, _c2 = st.columns([5, 1], vertical_alignment="center")
@@ -8645,8 +8770,7 @@ for kind, m in sync_msgs:
 if notion_cfg():
     with _saver().lock:
         _bg_errs, _saver().errors = _saver().errors[:], []
-    if _bg_errs:
-        st.warning("⚠️ Some changes didn't sync to Notion: " + "; ".join(list(dict.fromkeys(_bg_errs))[:3]))
+    note_sync_errors(_bg_errs)
 for m in crash_msgs:
     st.error(m)
 if rust_msg:
@@ -10076,25 +10200,56 @@ with tab_garage:
     with fold("paint", "🎨 Paint shop — colour the whole app", False) as _fo:
         if _open(_fo):  # collapsed = not built (faster page, smaller download)
             _kit_on = active_kit(state)
-            st.caption(f"Your **{_kit_on['name']}** kit sets its own colours: switch to Stock (above) to use these."
-                       if _kit_on else "Unlock Honda colours for the app itself: buttons, timer, instrument cluster, everything.")
+            _mine = wears_own_paint(state) or not _kit_on
+            st.caption("Paint the whole app: buttons, timer, instrument cluster, everything. Paint goes on top of any kit"
+                       + (f": your **{_kit_on['name']}** kit is wearing "
+                          + (f"your **{THEMES.get(state.get('ui_theme', 'phoenix'), THEMES['phoenix'])[0]}**."
+                             if _mine else "its factory colour.") if _kit_on else "."))
             owned_t = state.setdefault("themes_owned", ["phoenix"])
-            cur_t = state.get("ui_theme", "phoenix")
+            cur_t = state.get("ui_theme", "phoenix") if _mine else None
             lvl_now = level_of(state["xp"])
-            cols = st.columns(len(THEMES))
+            cols = st.columns(len(THEMES) + (1 if _kit_on else 0))
+            if _kit_on:  # 🏭 the kit's own colour, free with the kit
+                with cols[0]:
+                    st.markdown(f"<div style='height:54px;border-radius:10px;background:linear-gradient(135deg,"
+                                f"{_kit_on['accent']},{_kit_on['accent']}cc);border:1px solid #2c313c;margin-bottom:6px'>"
+                                f"</div><b>Factory ({html.escape(_kit_on['name'])})</b><div style='color:#8b909c;"
+                                f"font-size:.82rem;min-height:2.6em'>The colour your kit came in. Free with the kit.</div>",
+                                unsafe_allow_html=True)
+                    if not _mine:
+                        st.caption("✅ In use")
+                    elif st.button("Use", key="theme_use_factory", use_container_width=True):
+                        state["paint_mode"] = "factory"
+                        st.session_state.pop("paint_preview", None)
+                        save_state(state)
+                        flash(f"🏭 {_kit_on['name']} is back in its factory colour.")
+                        st.rerun()
+                cols = cols[1:]
             for col, (k, (name, acc, on, cost, need, blurb)) in zip(cols, THEMES.items()):
                 with col:
                     st.markdown(f"<div style='height:54px;border-radius:10px;background:linear-gradient(135deg,{acc},"
                                 f"{acc}cc);border:1px solid #2c313c;margin-bottom:6px'></div><b>{name}</b>"
                                 f"<div style='color:#8b909c;font-size:.82rem;min-height:2.6em'>{blurb}</div>",
                                 unsafe_allow_html=True)
+                    _pv = paint_preview()
+                    if k != cur_t:  # 👀 try any colour on the whole app (and on your kit) for about a minute
+                        if _pv == k:
+                            if st.button("⏹ Stop preview", key=f"theme_pvstop_{k}", use_container_width=True):
+                                st.session_state.pop("paint_preview", None)
+                                st.rerun()
+                        elif st.button("👀 Preview", key=f"theme_pv_{k}", use_container_width=True,
+                                       help=f"Paint the whole app {name} for about a minute. Free, only you see it."):
+                            start_paint_preview(k)
+                            st.rerun()
                     if k == cur_t:
                         st.caption("✅ In use")
                     elif k in owned_t:
                         if st.button("Use", key=f"theme_use_{k}", use_container_width=True):
                             state["ui_theme"] = k
+                            state["paint_mode"] = "mine"
+                            st.session_state.pop("paint_preview", None)
                             save_state(state)
-                            flash(f"🎨 {name} applied.")
+                            flash(f"🎨 {name} applied" + (f" on your {_kit_on['name']} kit." if _kit_on else "."))
                             st.rerun()
                     elif lvl_now < need:
                         st.caption(f"🔒 Level {need}")
@@ -10104,6 +10259,8 @@ with tab_garage:
                         _dealer_sold(state, "theme", k)
                         owned_t.append(k)
                         state["ui_theme"] = k
+                        state["paint_mode"] = "mine"
+                        st.session_state.pop("paint_preview", None)
                         save_state(state)
                         flash(f"🎨 **{name}** unlocked and applied.", celebrate=True, sound="jackpot")
                         st.rerun()
@@ -10404,6 +10561,15 @@ with tab_set:
         render_day_end(state)
 
     elif sec == "Boards":
+        _nl = st.session_state.get("_notion_log") or []
+        if _nl:
+            with st.expander(f"Notion sync notes ({len(_nl)})", expanded=False):
+                st.caption("Changes Notion refused, newest last. Nothing here blocks the app.")
+                for stamp_, msg_ in _nl[-10:]:
+                    st.caption(f"{stamp_} · {msg_}")
+                if st.button("Clear", key="notion_log_clear"):
+                    st.session_state.pop("_notion_log", None)
+                    st.rerun()
         with st.container(border=True):
             st.markdown("#### DECK 12 boards")
             st.caption("Input: its cards become suggestions and events to prep for (the app only adds a card per "
