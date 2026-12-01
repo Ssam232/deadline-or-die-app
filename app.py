@@ -8215,7 +8215,7 @@ THEMES = {  # key: (name, accent, text-on-accent, cost, level, blurb)
 # ── 🏁 Kits: full themes that restyle the whole app (background, surfaces, borders, fonts, shape, effects) ──
 _F = "https://fonts.googleapis.com/css2?family="
 KITS = {
-    "stock": dict(name="Stock", cost=0, level=1, blurb="The factory look. Paints from the Paint shop apply here.",
+    "stock": dict(name="Stock", cost=0, level=1, blurb="The factory look, in whichever paint you pick.",
                   accent=None),
     "night": dict(name="Night Race", cost=600, level=2, blurb="Floodlights over a midnight street circuit. Cyan glow.",
                   accent="#29e3ff", on="#051018", bg="#070b16", card="#0d1424", panel="#111a2e", deep="#0a1020",
@@ -8384,7 +8384,8 @@ def accent(state: dict) -> tuple[str, str]:
 def _kit_swatch(k: str, kit: dict) -> str:
     """A tiny mock of the app drawn in the kit's own style."""
     if not kit.get("accent"):
-        acc = THEMES.get("phoenix")[1]
+        _st = globals().get("state")
+        acc = THEMES.get((_st or {}).get("ui_theme", "phoenix"), THEMES["phoenix"])[1]
         bg, card, line, head, r, on, muted = "#14171d", "#1b1f27", "#2c313c", "Saira Semi Condensed", "10px", "#14171d", "#8b909c"
         app_bg = bg
     else:
@@ -8420,7 +8421,7 @@ def render_kits(state: dict) -> None:
                           if wears_own_paint(state) else ""))
             st.markdown("<style>@import url('" + _F + "&family=".join(k["fonts"] for k in KITS.values() if k.get("fonts"))
                         + "&display=swap');</style>", unsafe_allow_html=True)
-            items = list(KITS.items())
+            items = sorted(KITS.items(), key=lambda kv: (kv[1]["cost"], kv[1]["level"]))  # cheapest first
             for i in range(0, len(items), 3):
                 cols = st.columns(3)
                 for col, (k, kit) in zip(cols, items[i:i + 3]):
