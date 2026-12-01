@@ -1649,6 +1649,8 @@ def retire_stale_timer(state: dict) -> None:
     tm = state.get("timer")
     if not tm or not tm.get("start"):
         return
+    if timer_overtime_close(state):  # timed session more than OT_ROLL min past its flag: planned time logged
+        return
     ts = now().timestamp()
     eff = PM.effective_elapsed(tm, ts)
     paused_out = bool(tm.get("paused_at")) and PM.paused_for(tm, ts) > PM.PAUSE_LIMIT_MIN
@@ -6109,6 +6111,8 @@ def _timer_controls(state: dict) -> None:
     tm = state.get("timer")
     if not tm:
         return
+    if timer_overtime_close(state):  # more than OT_ROLL min of overtime: cancelled, planned time logged
+        st.rerun(scope="app")
     t = next((x for x in state["tasks"] if x["id"] == tm["task_id"]), None)
     start = parse_dt(tm["start"])
     work, brk = tm.get("work"), tm.get("brk")
@@ -6196,13 +6200,10 @@ def _timer_controls(state: dict) -> None:
         if st.button(f"🌊 In the zone? +{FLOW_STEP} min", use_container_width=True, key="tm_ext",
                      help=f"Keep going while it flows. Extra minutes pay a small flow bonus (+1 per {FLOW_COIN_PER} "
                           f"min) and the whole thing logs as one block, so a 50 + 15 counts as your 1-hour block."):
-            tm["planned"] += FLOW_STEP
-            tm["ext"] = tm.get("ext", 0) + FLOW_STEP
-            if ph == "done":  # finished already: the extension starts from now, not from the old finish line
-                tm["skipped"] = tm.get("skipped", 0.0) - max(0.0, (eff - PM.wall_minutes(
-                    tm["planned"] - FLOW_STEP, work, brk)) * 60)
+            roll = _extend_timed(tm, eff)
             save_state(state)
-            st.toast(f"Flow mode: +{FLOW_STEP} min. Ride it.", icon="🌊")
+            st.toast(f"Flow mode: +{FLOW_STEP} min" + (f", and your {roll} min of overtime rolled in" if roll else "")
+                     + ". Ride it.", icon="🌊")
             st.rerun(scope="app")
     ot_ = overtime(tm, eff)
     if st.session_state.get("tm_over_ask") and ot_ > FINISH_GRACE:  # 🏁 long past the flag: were you still at it?
@@ -6232,6 +6233,7 @@ def _timer_controls(state: dict) -> None:
 
 FINISH_GRACE = 15   # minutes past the chequered flag that count on their own (finishing a thought)
 OVERTIME_MAX = 60   # past that, they count only if you confirm you were still working, up to an hour over
+OT_ROLL = 10        # 🌊 overtime up to this rolls into flow when you extend; past it the session closes itself
 
 
 def overtime(tm: dict, eff: float) -> float:
@@ -6247,6 +6249,46 @@ def session_minutes(tm: dict, eff: float, confirmed: bool = False) -> float:
     return min(PM.credited(tm, eff), tm["planned"] + extra + tm.get("over_total", 0.0))
 
 
+def _extend_timed(tm: dict, eff: float) -> int:
+    """🌊 +FLOW_STEP on a timed session. Still running: the finish line moves out. Already in overtime (up to
+    OT_ROLL min): that overtime rolls into the flow block, so it's kept as work and you still get the full
+    FLOW_STEP from now. Returns the minutes rolled in."""
+    work, brk = tm.get("work"), tm.get("brk")
+    ph, _ = PM.phase(eff, work, brk, tm["planned"])
+    roll = 0
+    if ph == "done":
+        ot = overtime(tm, eff)
+        if ot <= OT_ROLL:
+            roll = math.ceil(ot)  # whole minutes, so the new finish line sits a full FLOW_STEP ahead
+        else:  # (shouldn't happen: past OT_ROLL the session closes itself) start the extension from now
+            tm["skipped"] = tm.get("skipped", 0.0) - max(0.0, (eff - PM.wall_minutes(tm["planned"], work, brk)) * 60)
+    tm["planned"] += FLOW_STEP + roll
+    tm["ext"] = tm.get("ext", 0) + FLOW_STEP + roll
+    return roll
+
+
+def timer_overtime_close(state: dict) -> bool:
+    """⏹️ A timed session more than OT_ROLL min past its flag (with no 🌊 extension) cancels the overtime: it stops
+    and logs the planned time only. Returns True if it closed the timer."""
+    tm = state.get("timer")
+    if not tm or tm.get("flow") or not tm.get("start"):
+        return False
+    eff = PM.effective_elapsed(tm, now().timestamp())
+    if overtime(tm, eff) <= OT_ROLL:
+        return False
+    t = next((x for x in state["tasks"] if x["id"] == tm.get("task_id")), None)
+    mins = min(PM.credited(tm, eff), tm["planned"] + tm.get("over_total", 0.0))
+    state.pop("timer", None)
+    st.session_state.pop("tm_over_ask", None)
+    if mins >= 1 and t:
+        _log_session(state, t, parse_dt(tm["start"]), mins, tm)
+    else:
+        save_state(state)
+    flash(f"⏹️ Overtime ran past {OT_ROLL} min on *{t['title'] if t else 'a task'}*, so it was cancelled: the timer "
+          f"stopped and logged your planned {int(mins)} min.", "info")
+    return True
+
+
 def timer_keep_going(state: dict) -> None:
     """🌊 The 'keep going' answer, wherever it's pressed: a flow check-in → next check-in; a timed session → +15."""
     tm = state.get("timer")
@@ -6257,12 +6299,7 @@ def timer_keep_going(state: dict) -> None:
         tm["check"] = int(eff) + int(tm.get("every") or FLOW_AGAIN)
         tm["period"] = tm.get("period", 0) + 1
     else:
-        ph, _ = PM.phase(eff, tm.get("work"), tm.get("brk"), tm["planned"])
-        tm["planned"] += FLOW_STEP
-        tm["ext"] = tm.get("ext", 0) + FLOW_STEP
-        if ph == "done":  # finished already: the extension starts from now, not from the old finish line
-            tm["skipped"] = tm.get("skipped", 0.0) - max(0.0, (eff - PM.wall_minutes(
-                tm["planned"] - FLOW_STEP, tm.get("work"), tm.get("brk"))) * 60)
+        _extend_timed(tm, eff)
     save_state(state)
 
 
@@ -6274,6 +6311,8 @@ def timer_stop_log(state: dict, confirmed: bool | None = None) -> bool:
         return True
     t = next((x for x in state["tasks"] if x["id"] == tm["task_id"]), None)
     eff = PM.effective_elapsed(tm, now().timestamp())
+    if timer_overtime_close(state):  # past OT_ROLL: overtime cancelled, planned time logged
+        return True
     if confirmed is None and overtime(tm, eff) > FINISH_GRACE:
         return False
     mins = session_minutes(tm, eff, bool(confirmed))
@@ -6776,9 +6815,8 @@ function frame(){{
     p.textContent='🟢 Pit out?';s.textContent='Break’s up. Pit out to start the next stint.';}}
   else if(ph==='done'){{t.textContent='+'+mmss((e-WALL)*60000);t.style.fill='#ff6a5c';trail.style.stroke=ACC;
     const ov=e-WALL;p.textContent=ov<.5?'🏁 Chequered flag':'🏁 Overtime';
-    s.textContent=ov<{FINISH_GRACE}?'Done! Extra time counts while you finish up. Stop & log when you are.'
-     :ov<{OVERTIME_MAX}?'Still going? When you stop you’ll confirm you were working, then it all counts.'
-     :'An hour over: overtime stops counting here. Stop & log.';}}
+    s.textContent=ov<{OT_ROLL}?'Done! Tap 🌊 In the zone and this overtime rolls into flow. At +{OT_ROLL}:00 it’s cancelled and your planned '+T+' min are logged.'
+     :'Overtime cancelled: logging your planned '+T+' min.';}}
   else if(pit){{t.textContent=mmss(left);t.style.fill='#2ec4b6';trail.style.stroke=ACC;
     p.textContent='🔧 Pit stop';s.textContent='Tyres, water, stretch. No phone in the pit lane.';}}
   else if(FL){{t.textContent=mmss(e*60000);t.style.fill=e>=CHK?'#29e3ff':ACC;trail.style.stroke=ACC;
@@ -8228,11 +8266,29 @@ def active_kit(state: dict) -> dict | None:
     return kit if kit and kit.get("accent") else None
 
 
+PAINT_PREVIEW_S = 60  # 👀 a paint preview recolours the app for about a minute, then it's back to yours
+
+
+def paint_preview() -> str | None:
+    """The paint being previewed right now (this visit only), or None once its minute is up."""
+    pv = st.session_state.get("paint_preview")
+    if not pv or pv.get("k") not in THEMES:
+        return None
+    if time.time() >= pv.get("until", 0):
+        st.session_state.pop("paint_preview", None)
+        return None
+    return pv["k"]
+
+
+def start_paint_preview(k: str) -> None:
+    st.session_state["paint_preview"] = {"k": k, "until": time.time() + PAINT_PREVIEW_S}
+
+
 def accent(state: dict) -> tuple[str, str]:
     kit = active_kit(state)
     if kit:
         return kit["accent"], kit["on"]
-    k = state.get("ui_theme", "phoenix")
+    k = paint_preview() or state.get("ui_theme", "phoenix")
     _, acc, on, *_ = THEMES.get(k, THEMES["phoenix"])
     return acc, on
 
@@ -8307,6 +8363,25 @@ def render_kits(state: dict) -> None:
                                            help="Preview it on the whole app (just this visit)"):
                                 st.session_state["kit_preview"] = k
                                 st.rerun()
+
+
+@st.fragment(run_every=3)
+def _paint_preview_banner() -> None:
+    """👀 Countdown for a paint preview; when the minute is up it puts your own colour back."""
+    pv = st.session_state.get("paint_preview")
+    if not pv:
+        return
+    left = int(pv.get("until", 0) - time.time())
+    if left <= 0 or pv.get("k") not in THEMES:
+        st.session_state.pop("paint_preview", None)
+        st.rerun(scope="app")
+    name, *_ = THEMES[pv["k"]]
+    _c1, _c2 = st.columns([5, 1], vertical_alignment="center")
+    _c1.info(f"👀 Previewing **{name}**: back to your colour in {left} s. Only you see this. "
+             "Buy it in Garage → 🎨 Paint shop.")
+    if _c2.button("Stop preview", key="paint_stop_top", use_container_width=True):
+        st.session_state.pop("paint_preview", None)
+        st.rerun(scope="app")
 
 
 def kit_css(kit: dict) -> str:
@@ -8631,6 +8706,8 @@ if st.session_state.get("nav", "🏁 Today") == "🏁 Today" or os.getenv("DOD_A
                 unsafe_allow_html=True)
 render_cluster(state)
 render_debt(state)
+if st.session_state.get("paint_preview") and not active_kit(state):
+    _paint_preview_banner()
 if st.session_state.get("kit_preview") in KITS:
     _pk = KITS[st.session_state["kit_preview"]]
     _c1, _c2 = st.columns([5, 1], vertical_alignment="center")
@@ -10088,11 +10165,22 @@ with tab_garage:
                                 f"{acc}cc);border:1px solid #2c313c;margin-bottom:6px'></div><b>{name}</b>"
                                 f"<div style='color:#8b909c;font-size:.82rem;min-height:2.6em'>{blurb}</div>",
                                 unsafe_allow_html=True)
+                    _pv = paint_preview()
+                    if k != cur_t and not _kit_on:  # 👀 try any colour on the whole app for about a minute
+                        if _pv == k:
+                            if st.button("⏹ Stop preview", key=f"theme_pvstop_{k}", use_container_width=True):
+                                st.session_state.pop("paint_preview", None)
+                                st.rerun()
+                        elif st.button("👀 Preview", key=f"theme_pv_{k}", use_container_width=True,
+                                       help=f"Paint the whole app {name} for about a minute. Free, only you see it."):
+                            start_paint_preview(k)
+                            st.rerun()
                     if k == cur_t:
                         st.caption("✅ In use")
                     elif k in owned_t:
                         if st.button("Use", key=f"theme_use_{k}", use_container_width=True):
                             state["ui_theme"] = k
+                            st.session_state.pop("paint_preview", None)
                             save_state(state)
                             flash(f"🎨 {name} applied.")
                             st.rerun()
@@ -10104,6 +10192,7 @@ with tab_garage:
                         _dealer_sold(state, "theme", k)
                         owned_t.append(k)
                         state["ui_theme"] = k
+                        st.session_state.pop("paint_preview", None)
                         save_state(state)
                         flash(f"🎨 **{name}** unlocked and applied.", celebrate=True, sound="jackpot")
                         st.rerun()
