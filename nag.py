@@ -25,6 +25,7 @@ from datetime import date, datetime, timedelta
 
 import commitments as C
 import daily
+import voice as V
 import dailies as DL
 import alarms as AL
 import events as EV
@@ -440,7 +441,11 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
                          "finishes pay +25% until you're out.")
             if SH.held_total(save):
                 body += f"\n🛡️ {SH.held_total(save)} held — finish one task and it's cancelled."
-            body += "\n⏱️ Focus challenges can drop any time today. Keep your phone close."
+            body += "\n" + V.pick(["⏱️ Focus challenges can drop any time today. Keep your phone close.",
+                                   "🎙️ Valenti: 'The grid's set, the lights are warm. Make it count.'",
+                                   "🧑‍🔧 Pit wall: one honest session before lunch sets up the whole day.",
+                                   "📻 Radio check: start with the task you'd most like to have done.",
+                                   "🏁 Small finishes count. Bank one early."], today)
             for g in save.get("goals", []):
                 if not g.get("event_kind") or g.get("claimed"):
                     continue
@@ -452,7 +457,9 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
                              + (" — behind!" if gt and done / len(gt) < 1 - left / 21 else ""))
         if now.weekday() in DANGER_DAYS:
             body += "\n\n⚠️ Danger day. No one's watching you today — that's exactly why it counts. +20% on everything."
-        send(f"🏁 Morning, {ctx['name']}", body, 3, ["checkered_flag"])
+        send(V.pick([f"🏁 Morning, {ctx['name']}", f"☀️ Grid's forming, {ctx['name']}", f"🏎️ Race day, {ctx['name']}",
+                     f"📋 Today's run sheet, {ctx['name']}", f"🟢 Good morning, {ctx['name']}"], today),
+             body, 3, ["checkered_flag"])
 
     last_done = save.get("last_done_date")
     if last_done and not quiet and mem.get("rust") != today:

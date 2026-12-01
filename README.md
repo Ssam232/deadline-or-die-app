@@ -68,6 +68,8 @@ streamlit run app.py
 | 2+ idle days | 🟫 "Your car is rusting" | high |
 | You finish | 🏁 Checkered flag + crate result, sent by the app | normal / high on rare drops |
 
+**📣 How they talk (voice.py).** Every push has several ways to say it, picked per day so the same alarm reads differently from one day to the next but doesn't change (and re-post) when the queue re-syncs. Deadline pushes put the task and the time left in the title ("🔴 1 h · Email Barbara") and the body is about where you are with it: nothing logged, part done, or the work done and only the proof missing. Tasks due at the same moment share one push per stage ("+2 more") instead of one each. Valenti the announcer calls some of them. On iPhone, tapping a push always opens the ntfy app for a moment before the link: iOS hands the tap to the app that owns the notification.
+
 Quiet hours are 11 PM–7 AM (`QUIET_HOURS` in the workflow). Only final warnings and DNFs break through.
 
 ## 🚦 Daily qualifying (no empty days)

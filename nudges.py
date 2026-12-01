@@ -14,6 +14,7 @@ import random
 from datetime import date, datetime, timedelta
 
 import daily
+import voice as V
 import insights as I
 import pomo as PM
 import quickparse as Q
@@ -122,24 +123,48 @@ def build(save: dict, now: datetime, prof: dict | None, mk) -> list[dict]:
             idle = (f"Nothing on the timer since {last:%I:%M %p}".replace(" 0", " ") if last
                     else "No focus yet today")
             rng = random.Random(f"{d}-{i}")
-            kind = (i + d.toordinal()) % 5
+            kind = (i + d.toordinal()) % 6
+            v = lambda opts: V.pick(opts, d, i, kind)  # noqa: E731 — a different phrasing each day
+            streak = int(save.get("streak") or 0)
             if kind == 0:
-                title, msg = f"▶️ {L} min: {task}", f"{idle}. Tap ▶️ Start — the clock is your proof."
+                title = v([f"▶️ {L} min: {task}", f"⏱️ Timer, {L} min: {task}", f"🎯 Next up: {task}"])
+                msg = v([f"{idle}. Tap ▶️ Start: the clock is your proof.",
+                         f"{idle}. One tap starts it; the timer does the remembering.",
+                         f"{idle}. Ten minutes in, it stops feeling like a wall."])
             elif kind == 1:
                 title = f"⏱️ {_fmt_min(done)} of {_fmt_min(c['focus_goal'])} today"
-                msg = f"One {L}-min stint on {task} → {_fmt_min(done + L)}. Start it."
+                msg = v([f"One {L}-min stint on {task} → {_fmt_min(done + L)}. Start it.",
+                         f"{task} for {L} min puts you at {_fmt_min(done + L)}.",
+                         f"{_fmt_min(max(0, c['focus_goal'] - done))} to the day's goal. {task} is a good dent in it."])
             elif kind == 2:
                 peak = I.in_peak(prof, at.hour)
-                title = "🧠 Your peak hour" if peak else "🚦 Green light"
-                msg = f"{task}. Phone face-down, {L} minutes, go." + (
-                    " This is when you do your best work — don't spend it scrolling." if peak else "")
+                title = ("🧠 Your peak hour" if peak else v(["🚦 Green light", "🟢 Track's clear", "🏁 Pit exit open"]))
+                msg = v([f"{task}. Phone face-down, {L} minutes, go.", f"{task}: {L} min, door shut, notifications off.",
+                         f"{L} minutes on {task}. Water first, then the timer."]) + (
+                    " This is when you do your best work: don't spend it scrolling." if peak else "")
             elif kind == 3:
-                title = f"🏎️ {rng.choice(RIVALS)} is pulling away"
-                msg = f"{idle}. {task} — {L} min closes the gap."
-            else:
-                title = "⚠️ Zero finishes today" if zero and d == now.date() else "🔥 Keep the car moving"
-                msg = (f"Midnight costs {pen} coins if nothing gets done. {task} is {L} min." if zero
-                       else f"Momentum is the whole game. {task}, {L} min.")
+                rival = rng.choice(RIVALS)
+                title = v([f"🏎️ {rival} is pulling away", f"🏎️ {rival} just set a quicker lap", f"🏎️ {rival} is in your mirrors"])
+                msg = v([f"{idle}. {task}: {L} min closes the gap.", f"{idle}. {L} min on {task} and you're back on terms.",
+                         f"{rival} doesn't take breaks this long. {task}, {L} min."])
+            elif kind == 4:
+                title = "⚠️ No finishes yet today" if zero and d == now.date() else v(["🔥 Keep the car moving", "🔥 Keep it rolling"])
+                close = daily.day_close(save, d, tz) + timedelta(minutes=1)
+                when = "midnight" if close.hour == 0 else close.strftime("%I %p").lstrip("0")
+                msg = (v([f"{when.capitalize()} costs {pen} coins if nothing gets done. {task} is {L} min.",
+                          f"One finish keeps the day (and {pen} coins). {task}, {L} min.",
+                          f"Nothing banked yet. {task} is {L} min: that's the whole fix."]) if zero
+                       else v([f"Momentum is the whole game. {task}, {L} min.", f"Don't let the day cool off. {task}, {L} min.",
+                               f"Another lap: {task}, {L} min."]))
+            else:  # 🔥 the streak, or the car
+                if streak >= 3:
+                    title = v([f"🔥 {streak}-task streak", f"🔥 Streak: {streak}"])
+                    msg = v([f"Keep it alive: {task}, {L} min.", f"{streak} in a row. {task} makes it {streak + 1}.",
+                             f"The streak only counts finishes. {task}, {L} min."])
+                else:
+                    title = v(["🔧 The garage is waiting", "🏁 Race fund"])
+                    msg = v([f"{task} ({L} min) is coins toward the next part.",
+                             f"Finishes pay for parts. {task}, {L} min.", f"Every proof is a race ticket. {task}, {L} min."])
             coins = save.get("coins", 0)
             if coins < 0 and kind in (1, 4):  # ⬛ in debt: name the number and the exact way out
                 est = round(int(pick.get("reward", 0)) * 1.25) if pick else 0

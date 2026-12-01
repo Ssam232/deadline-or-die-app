@@ -21,6 +21,7 @@ import journal as J
 import pomo as PM
 import nudges as NU
 import prayers as PR
+import voice as V
 from notify import SERVER
 
 MIN_LEAD = 20          # seconds: ntfy needs ≥10 s of delay; anything sooner is sent by the live nagger instead
@@ -126,24 +127,33 @@ def _daily_reminders(save: dict, d: date, now: datetime) -> list[dict]:
 
 
 def _tasks(save: dict, now: datetime) -> list[dict]:
-    out = []
+    """The deadline ladder for each task (6 h → 10 min). The title names the task and the time left; the body is
+    about where you actually are with it (📣 voice.py). Open tasks due at the same moment share one push per stage
+    (the first of them carries it), instead of a pile of near-identical ones."""
+    out, due = [], {}
     for t in save.get("tasks", []):
         try:
             dl = datetime.fromisoformat(t["deadline"])
         except (KeyError, TypeError, ValueError):
             continue
         dl = dl if dl.tzinfo else dl.replace(tzinfo=now.tzinfo)
-        if not (now - timedelta(hours=1) < dl < now + HORIZON):
-            continue
-        for mins, prio, loud, title in TASK_STAGES:
-            at = dl - timedelta(minutes=mins)
-            if _quiet(at) and not loud:
-                continue
-            msg = (f"{t['title']}\n+{t.get('reward', 0)} if you finish · −{t.get('penalty', 0)} if you don't."
-                   + (f"\nIf you miss: {t['consequence']}" if t.get("consequence") else "")
-                   + ("\nOpen it. 10 minutes. Go." if mins >= 60 else "\nSubmit proof NOW."))
-            out.append(_alarm(("task", t["id"], t["deadline"], mins), at, title, msg, prio, ["rotating_light"],
-                              t.get("status") == "open"))
+        if now - timedelta(hours=1) < dl < now + HORIZON:
+            due.setdefault(dl, []).append(t)
+    for dl, ts in due.items():
+        live = [t for t in ts if t.get("status") == "open"]
+        lead = live[0] if live else None
+        for t in ts:
+            for mins, prio, loud, _title in TASK_STAGES:
+                at = dl - timedelta(minutes=mins)
+                if _quiet(at) and not loud:
+                    continue
+                day = at.date().isoformat()
+                if lead is t and len(live) > 1:
+                    title, msg = V.task_title(t["title"], mins, len(live) - 1), V.bundle_body(live, mins, day)
+                else:
+                    title, msg = V.task_title(t["title"], mins), V.task_body(t, mins, day)
+                out.append(_alarm(("task", t["id"], t["deadline"], mins), at, title, msg, prio, ["rotating_light"],
+                                  t is lead))  # only the lead carries the stage; the rest are folded into it
     return out + _blocks(save, now)
 
 
@@ -190,11 +200,8 @@ def _day(save: dict, d: date, now: datetime) -> list[dict]:
     c = daily.cfg(save)
     qd = daily.qualify_deadline(save, d, now.tzinfo)
     mid = _close_word(save, d, now.tzinfo)  # 🌙 when the day scores
-    for mins, prio, title, msg in (
-            (60, 4, "🚦 1 hour to qualify", f"Lock in 1–3 things before {_hm(qd)} for +{c['qualify_fuel']} fuel."),
-            (30, 5, "🚦 30 MIN TO QUALIFY", f"No mission locked in. At {_hm(qd)} you lose {c['qualify_penalty']} "
-                                           "coins and the safety car comes out (30 min of work, by tonight). Takes 30 seconds."),
-            (10, 5, "🚦 10 MIN TO QUALIFY", "Open the app and lock in today's mission. Now.")):
+    for mins, prio in ((60, 4), (30, 5), (10, 5)):
+        title, msg = V.qualify(mins, _hm(qd), c["qualify_fuel"], c["qualify_penalty"], d.isoformat())
         out.append(_alarm(("q", d, mins), qd - timedelta(minutes=mins), title, msg, prio, ["vertical_traffic_light"],
                           not rest and not daily.qualified(save, d) and not daily.qualify_optional(d)))
     # 🗺️ booked roadmap time already qualifies you; still nudge to add the rest of the day (cancelled once you do)
@@ -219,13 +226,8 @@ def _day(save: dict, d: date, now: datetime) -> list[dict]:
                               title, msg, 3, ["vertical_traffic_light"], not rest and not daily.qualified(save, d)))
     zero = (not rest and d.weekday() not in daily.WEEKEND and not daily.finished_on(save, d)
             and not daily.slice_worked(save, d) and not C.attended_on(save, d))  # weekends optional; slices/showing up count
-    for hh, mm, prio, title, msg in (
-            (18, 0, 4, "⚠️ Zero finishes today", f"6 PM and nothing done. At {mid}: −{c['zero_day_penalty']} coins "
-                                                "and the day streak dies. Smallest task, now (a pit check counts)."),
-            (20, 0, 5, "🔴 ZERO-DAY WARNING", f"Still nothing. {_left_until(save, d, now.tzinfo, 20, 0)} left. "
-                                              "One proof-backed finish saves the day."),
-            (21, 30, 5, "☠️ LAST CALL", f"{_left_until(save, d, now.tzinfo, 21, 30)} to {mid}. One finish saves the "
-                                        f"streak and {c['zero_day_penalty']} coins.")):
+    for stage, (hh, mm, prio) in enumerate(((18, 0, 4), (20, 0, 5), (21, 30, 5))):
+        title, msg = V.zero_day(stage, mid, _left_until(save, d, now.tzinfo, hh, mm), c["zero_day_penalty"], d.isoformat())
         out.append(_alarm(("z", d, hh), datetime.combine(d, datetime.min.time(), now.tzinfo).replace(hour=hh, minute=mm),
                           title, msg, prio, ["warning"], zero))
     stake, lines = DL.at_stake(save, d)
