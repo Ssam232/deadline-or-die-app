@@ -8098,17 +8098,17 @@ h1,h2,h3,h4,.dod-next .t,[data-testid="stExpander"] summary p{text-wrap:balance}
   border-color:var(--y)!important;box-shadow:0 0 0 1px var(--y) inset}
 [class*="st-key-q_pick_"] button[data-variant="pills"][aria-pressed="true"] p{color:#fff!important;font-weight:600}
 [class*="st-key-q_pick_"] button[data-variant="pills"][aria-pressed="true"] p::before{content:"✓ ";color:var(--y)}
-/* 📄 reading-list picks: one paper per row; a name too long for the row pans slowly so you can read all of it */
+/* 📄 reading-list picks: one paper per row; hover (or tab to) a name too long for the row and it pans to show the rest */
 [class*="st-key-q_pick_z"],[class*="st-key-q_pick_z"] [data-testid="stButtonGroup"]{width:100%!important}
 [class*="st-key-q_pick_z"] [role="toolbar"]{flex-direction:column;align-items:stretch;width:100%!important;
   max-width:100%!important}
 [class*="st-key-q_pick_z"] button[data-variant="pills"]{width:100%!important;max-width:100%;container-type:inline-size;
   overflow:hidden;justify-content:flex-start}
 [class*="st-key-q_pick_z"] button[data-variant="pills"] > div{overflow:hidden;width:100%;justify-content:flex-start}
-[class*="st-key-q_pick_z"] button[data-variant="pills"] p{display:inline-block;white-space:nowrap;
-  animation:dodPan 14s ease-in-out infinite alternate}
-[class*="st-key-q_pick_z"] button[data-variant="pills"]:hover p{animation-play-state:paused}
-@keyframes dodPan{0%,18%{transform:translateX(0)}82%,100%{transform:translateX(min(0px,calc(100cqw - 100% - 26px)))}}
+[class*="st-key-q_pick_z"] button[data-variant="pills"] p{display:inline-block;white-space:nowrap}
+[class*="st-key-q_pick_z"] button[data-variant="pills"]:is(:hover,:focus-visible) p{
+  animation:dodPan 7s ease-in-out .35s infinite alternate}
+@keyframes dodPan{0%,10%{transform:translateX(0)}90%,100%{transform:translateX(min(0px,calc(100cqw - 100% - 26px)))}}
 @media (prefers-reduced-motion:reduce){[class*="st-key-q_pick_z"] button[data-variant="pills"] p{animation:none;
   white-space:normal}}
 [data-testid="stToast"]{backdrop-filter:blur(14px) saturate(1.3);background:rgba(27,31,39,.84)!important;
