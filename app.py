@@ -126,7 +126,7 @@ PARTS = {
     "turbo": {"label": "Forced induction", "icon": "💨", "base": 80, "weight": 5, "desc": "Overtaking punch"},
     "weight": {"label": "Weight reduction", "icon": "🪶", "base": 45, "weight": 4, "desc": "Power-to-weight"},
 }
-MAX_PART_LEVEL = 7  # L6–L7 only fit the Acura ladder's chassis (see garage.CHASSIS)
+MAX_PART_LEVEL = 8  # the top tiers only fit the top chassis (see garage.CHASSIS: L3 street … L8 prototypes)
 PRESTIGE_STEP, PRESTIGE_MAX = 0.05, 4  # each retired build: +5% on task coins, up to +20%
 
 RIVALS = [
