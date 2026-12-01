@@ -8698,6 +8698,15 @@ if st.session_state.pop("_resave", False) or (getattr(_saver(), "dirty", False) 
     st.session_state["_needs_save"] = True  # a save that didn't reach Notion goes again
 _T_SETTLE = time.time()
 retire_stale_timer(state)
+if not state.get("paint_refund_v1"):  # 🎨 paints became cheaper accents: give back the difference on ones you bought
+    _old_paint = {"apex": 300, "mugen": 500, "nsx": 700, "ctr": 1000, "valencia": 1400, "longbeach": 1800, "sonic": 2400}
+    _back = sum(max(0, _old_paint[k] - THEMES[k][3]) for k in state.get("themes_owned", []) if k in _old_paint)
+    state["paint_refund_v1"] = True
+    if _back:
+        bank(state, _back, "🎨 Paint price drop: refund")
+        flash(f"🎨 Paints got cheaper, so you've been refunded **{_back:,} 🪙** for the ones you'd already bought.",
+              celebrate=True, sound="jackpot")
+    save_state(state)
 crash_msgs = process_overdue(state)
 if _sc_in := clear_safety_car(state):  # 🚨 time already logged today brings a freshly deployed safety car straight in
     if _sc_in.startswith("🟢"):
