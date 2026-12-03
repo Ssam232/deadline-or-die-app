@@ -737,7 +737,7 @@ class Tests(unittest.TestCase):
         papers = Z.to_read("1", "k", "To Read")
         self.assertEqual(papers[0]["title"], "Good paper")
         self.assertEqual(papers[0]["url"], "https://doi.org/10.1/good")
-        self.assertEqual((papers[0]["who"], papers[0]["year"]), ("Koch", "2020"))
+        self.assertEqual((papers[0]["who"], papers[0]["year"]), ("L Koch", "2020"))
 
 
 if __name__ == "__main__":
