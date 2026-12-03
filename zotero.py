@@ -123,12 +123,33 @@ def reading_list(user: str, key: str, collection: str = "To Read") -> list[dict]
                     "pi": pi_of(d.get("creators", [])), "who_last": last_of(d.get("creators", [])),
                     "year": (d.get("date") or "")[:4], "journal": d.get("publicationTitle") or d.get("websiteTitle") or "",
                     "url": d.get("url") or f"https://www.zotero.org/users/{user}/items/{it['key']}",
+                    "pages": page_count(d),
                     "status": _status(d.get("tags", [])), "facets": _facets(d.get("tags", [])),
                     "needs_check": any(t.get("tag") == "needs-check" for t in d.get("tags", [])),
                     "order": f"{m[1].upper()}{int(m[2]):02d}" if m else "", "level": LEVELS.get(m[1].upper()) if m else None})
     out.sort(key=lambda p: p["order"] or "~")  # stable: unordered papers keep their oldest-first order at the end
     rank_papers(out)
     return out
+
+
+def page_count(d: dict) -> int | None:
+    """Pages from Zotero's "Num. of Pages" or the page range ("274–281" → 8, "1347-53" → 7, "R12-R19" → 8).
+    None when it can't tell, e.g. an article number like "e70299" or a single page."""
+    n = str(d.get("numPages") or "").strip()
+    if n.isdigit() and int(n) > 0:
+        return int(n)
+    total = 0
+    for part in re.split(r"[,;]", str(d.get("pages") or "")):
+        m = re.fullmatch(r"\s*([A-Za-z]*)(\d+)\s*[-–—]+\s*\1?(\d+)\s*", part)
+        if not m:
+            return None
+        a, b = m[2], m[3]
+        if len(b) < len(a):  # abbreviated end page: 1347-53
+            b = a[:len(a) - len(b)] + b
+        if int(b) < int(a) or int(b) - int(a) > 500:
+            return None
+        total += int(b) - int(a) + 1
+    return total or None
 
 
 def rank_papers(papers: list[dict]) -> None:

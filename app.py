@@ -7075,6 +7075,8 @@ READING_SORTS = {"Rank": lambda p: p.get("rank") or 9999,
                  "Read order": lambda p: p["order"] or "~",
                  "Newest first": lambda p: -int(p["year"]) if p["year"].isdigit() else 1,
                  "Oldest first": lambda p: int(p["year"]) if p["year"].isdigit() else 9999,
+                 "Shortest first": lambda p: p.get("pages") or 99999,
+                 "Longest first": lambda p: -(p.get("pages") or -1),
                  "Title": lambda p: p["title"].casefold(),
                  "Author": lambda p: (p.get("who_last") or p["who"]).casefold() or "~",
                  "Question": lambda p: (sorted(p["facets"].get("question", [])) or ["~"])[0],
@@ -7374,7 +7376,8 @@ def render_reading_list(state: dict) -> None:
         if head and head != seen_levels["last"]:
             seen_levels["last"] = head
             st.markdown(f"<div class='dod-sec' style='margin-top:.9rem'>{html.escape(head)}</div>", unsafe_allow_html=True)
-        meta = " · ".join(html.escape(x) for x in (p["journal"], "needs check" if p["needs_check"] else "") if x)
+        meta = " · ".join(html.escape(x) for x in (p["journal"], f"{p['pages']} pp" if p.get("pages") else "",
+                                                       "needs check" if p["needs_check"] else "") if x)
         who_ = (f"<b style='color:#c9ccd4'>{html.escape(p['who'])}</b>" if p["who"] else "<i>author unknown</i>") \
             + (f" · PI {html.escape(p['pi'])}" if p.get("pi") else "")
         bm_ = next((t["bookmark"] for t in state["tasks"] if t["status"] == "open" and t.get("bookmark")
