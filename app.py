@@ -2679,8 +2679,13 @@ def rival_car(rating: float, rng=random, cls: str | None = None, taken: set | No
     return c["name"], next(lbl for cut, lbl in TUNES if f < cut)
 
 
-def race_seconds(track: dict) -> int:
-    return 8 + 5 * track["laps"]  # 23 s for a 3-lap sprint … 68 s for the 12-lap Ring
+RACE_REVEAL_MAX = 5  # ⏱️ seconds from lights out to the result, whatever the race
+
+
+def race_seconds(track: dict) -> float:
+    """How long the replay plays: 3.5 s for a 3-lap sprint up to 4.5 s for the longest, so the result is always
+    up inside RACE_REVEAL_MAX."""
+    return min(4.5, 3 + 0.12 * track["laps"])
 
 
 def simulate_race(state: dict, track: dict, kind: str = "race") -> None:
@@ -2780,7 +2785,7 @@ def simulate_race(state: dict, track: dict, kind: str = "race") -> None:
                 f"×{mult:.2f}. Move up a track for full prizes.")
     elif fast_:
         why += f"\n- 🪜 You're quicker than the {track['name']} grid, so you had the pace. Each win here makes this grid a bit faster."
-    secs = race_seconds(track) * len(history) / ticks  # same pace; a little longer while the field comes home
+    secs = min(RACE_REVEAL_MAX - 0.4, race_seconds(track) * len(history) / ticks)  # the field comes home inside 5 s
     why += f"\n- 🏷️ {CLASS_LABEL[cls_]} class: everyone's in a {CLASS_LABEL[cls_].split(' ', 1)[1]} car."
     why += "\n- 🏎️ The grid: " + " · ".join(
         f"P{k} {f['name']} ({f['car']}{', ' + f['tune'] if f['tune'] else ''})"
@@ -2802,7 +2807,7 @@ def simulate_race(state: dict, track: dict, kind: str = "race") -> None:
                                down=[track["laps"] - (f.get("laps") or track["laps"]) for f in field],
                                cars=[html.escape(f["car"] + (" · " + f["tune"] if f["tune"] else "")) for f in field]),
         "why": why, "title": title_, "result": res, "payout": payout,
-        "reveal_at": time.time() + secs + 1, "revealed": False,
+        "reveal_at": time.time() + min(secs + 0.4, RACE_REVEAL_MAX), "revealed": False,
     }
     st.rerun()
 
