@@ -2485,6 +2485,25 @@ def rivals_shown(state: dict, track: dict) -> tuple[int, int]:
     return round(c * (1 - GRID_SPREAD)), round(c * (1 + GRID_SPREAD))
 
 
+STEP_SHARE = 0.5   # 🪜 an outclassed grid closes half the gap to you, not all of it: upgrades still pay
+STEP_MAX = 1.25    # …and never runs more than 25% over the track's own field
+
+
+def build_on_track(state: dict, track: dict) -> float:
+    """Your car's pace on this track at full health: what the grid steps up to. Repairs never make rivals faster."""
+    car = state["car"]
+    mid = car.get("model") if car.get("model") in CAR_BY_ID else CARS[0]["id"]
+    return build_rating(mid, car["parts"], RV.TRACK_CHARACTER.get(track["name"], ([], ""))[0])
+
+
+def stepped_grid(state: dict, track: dict) -> tuple[float, float]:
+    """🪜 When you outclass a grid, it steps up: half way from its field to your build (condition left out), capped at
+    +25% over the field. You stay the fastest car on it, so a better build still shows on the timing screen."""
+    lo, hi = rivals_shown(state, track)
+    top = min(hi + STEP_SHARE * max(0.0, build_on_track(state, track) - hi), hi * STEP_MAX)
+    return top * (1 - 2 * GRID_SPREAD), top
+
+
 def outclass(state: dict, track: dict) -> bool:
     """Your car is faster than everything this grid has, even after it's caught up on you."""
     return track_rating(state, track) > rivals_shown(state, track)[1]
@@ -2500,7 +2519,7 @@ def higher_open(state: dict, track: dict) -> dict | None:
 def sandbag(state: dict, track: dict) -> float:
     """Prize multiplier: 1.0 on a fair track. Only when you outclass a track AND a harder one is open to you do
     prizes shrink (to 0.3): staying down is a choice then. On your top track there's nowhere to go, so full prizes
-    (the grid still steps up to your pace)."""
+    (the grid still steps half way up to your build)."""
     if not outclass(state, track) or not higher_open(state, track):
         return 1.0
     r, hi = track_rating(state, track), rivals_shown(state, track)[1]
@@ -2697,8 +2716,8 @@ def simulate_race(state: dict, track: dict, kind: str = "race") -> None:
     yr = track_rating(state, track) + boost
     if kind == "inv":  # 🎟️ a field built around your pace
         lo_, hi_ = yr - 6 + heat, yr + 6 + heat
-    elif fast_:  # you outclass the grid: the whole grid steps up to your pace (not two cars and three backmarkers)
-        lo_, hi_ = yr * 0.94, yr * 1.05
+    elif fast_:  # you outclass the grid: it steps part way up to your build (not two cars and three backmarkers)
+        lo_, hi_ = stepped_grid(state, track)
     else:  # 📈 the track's field (with what it's learned about you and your 🔥 heat already in)
         lo_, hi_ = rivals_shown(state, track)
     rivals = [{"name": n, "you": False, "rating": random.uniform(lo_, hi_) + random.gauss(0, 2.5),
@@ -2778,10 +2797,10 @@ def simulate_race(state: dict, track: dict, kind: str = "race") -> None:
     why = RV.explain("DNF" if you["dnf"] else pos, gap, track["name"], cond_before, heat_lvl,
                      G.effective(car["parts"], mid), G.part_caps(mid), G.PART_INFO, G.installed, G.next_upgrade)
     if mult < 1:
-        why += (f"\n- 🪜 Your car outclasses {track['name']}, so the grid stepped up to your pace and prizes paid "
+        why += (f"\n- 🪜 Your car outclasses {track['name']}, so the grid stepped half way up to your build and prizes paid "
                 f"×{mult:.2f}. Move up a track for full prizes.")
     elif fast_:
-        why += f"\n- 🪜 You're quicker than the {track['name']} grid, so it stepped up to your pace to keep it honest."
+        why += f"\n- 🪜 You're quicker than the {track['name']} grid, so it stepped half way up to your build to keep it honest."
     secs = race_seconds(track) * len(history) / ticks  # same pace; a little longer while the field comes home
     why += f"\n- 🏷️ {CLASS_LABEL[cls_]} class: everyone's in a {CLASS_LABEL[cls_].split(' ', 1)[1]} car."
     why += "\n- 🏎️ The grid: " + " · ".join(
@@ -10530,7 +10549,7 @@ with tab_race:
         _cls = car_class(CAR_BY_ID[car.get("model") if car.get("model") in CAR_BY_ID else CARS[0]["id"]])
         st.markdown(f"<div class='dod-tiles'><div><small>Your car</small><b style='color:{edge_}'>{rating:.0f}</b>"
                     f"<small style='text-transform:none;margin-top:2px'>{CLASS_LABEL[_cls]} class</small></div>"
-                    + (f"<div><small>Rivals</small><b>{rating * .94:.0f}–{rating * 1.05:.0f}</b>"
+                    + (f"<div><small>Rivals</small><b>{stepped_grid(state, track)[0]:.0f}–{stepped_grid(state, track)[1]:.0f}</b>"
                        f"<small style='text-transform:none;margin-top:2px'>stepped up from {lo}–{hi}</small></div>" if fast_
                        else f"<div><small>Rivals</small><b>{lo}–{hi}</b></div>")
                     + f"<div><small>Laps</small><b>{track['laps']}</b></div>"
@@ -10542,11 +10561,12 @@ with tab_race:
                        "Win more and they get faster; move up a tier to keep the money flowing.")
         up_ = higher_open(state, track)
         if m_ < 1:
-            st.caption(f"🪜 You outclass this track: the grid steps up to your pace and prizes pay ×{m_:.2f}. "
+            st.caption(f"🪜 You outclass this track: the grid steps half way up to your build and prizes pay ×{m_:.2f}. "
                        f"**{up_['name']}** is open to you, so move up for full prizes.")
         elif fast_:
             nxt_ = next((t for t in TRACKS if t["level"] > lvl), None)
-            st.caption("🪜 You're quicker than this grid, so it steps up to your pace to keep it honest. Full prizes: "
+            st.caption("🪜 You're quicker than this grid, so it steps half way up to your build (never past +25%), and "
+                       "you stay the fastest car on it. Repairs don't make it faster. Full prizes: "
                        "it's the top track you've unlocked"
                        + (f" (**{nxt_['name']}** opens at level {nxt_['level']})." if nxt_ else "."))
         if car["condition"] < 40:
