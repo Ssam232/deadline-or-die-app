@@ -1657,6 +1657,36 @@ def timer_live(tm: dict | None) -> bool:
     return bool(tm and tm.get("start")) and now() - parse_dt(tm["start"]) < timedelta(hours=TIMER_MAX_H)
 
 
+def reverse_invitational_once(state: dict) -> None:
+    """↩️ One-off (asked for on Dec 7, 2026): undo the last Invitational, run before the race fixes went in. Entry and
+    running costs back (less any prize), the car's wear back, the result and any trophy struck, and this week's
+    invitation open again. Runs once, then never again."""
+    if state.get("inv_reversed_2026_12"):
+        return
+    state["inv_reversed_2026_12"] = True
+    inv = next((r for r in state.get("races", []) if r.get("kind") == "inv"), None)
+    if not inv or parse_dt(inv["ts"]) < datetime(2026, 12, 1, tzinfo=TZ):
+        save_state(state)
+        return
+    ts, trk = parse_dt(inv["ts"]), inv["track"]
+    paid = sum(-int(e["delta"]) for e in state.get("ledger", [])
+               if e.get("delta", 0) < 0 and abs((parse_dt(e["ts"]) - ts).total_seconds()) < 600
+               and (e["reason"].startswith("🎟️ Entry: Invitational") or e["reason"] == f"⛽ Running costs: {trk}"))
+    net = paid - int(inv.get("payout") or 0)
+    if net:
+        bank(state, net, f"↩️ Reversed: Invitational at {trk} (rerun under the new race rules)")
+    laps = next((t["laps"] for t in TRACKS if t["name"] == trk), 9)
+    state["car"]["condition"] = min(100, state["car"]["condition"] + 2 + laps // 3)
+    state["races"].remove(inv)
+    if inv.get("pos") == 1:
+        cup = next((c for c in state.get("cups", []) if c.get("kind") == "inv" and c.get("date") == ts.date().isoformat()), None)
+        if cup:
+            state["cups"].remove(cup)
+    save_state(state)
+    flash(f"↩️ Your Invitational at {trk} was reversed: {net:+} coins back, the car's wear undone, and this week's "
+          "invitation is open again. Good luck with the new rules.", "info")
+
+
 def retire_stale_timer(state: dict) -> None:
     """⏹️ A timer an hour past its flag (a flow past its ceiling, or one older than TIMER_MAX_H) ends itself, logging
     what an unconfirmed stop would: up to FINISH_GRACE past the flag. A forgotten timer can't hold deadlines or days."""
@@ -8784,6 +8814,7 @@ st.session_state.pop("_fresh_this_run", None)
 if st.session_state.pop("_resave", False) or (getattr(_saver(), "dirty", False) and not _saver().pending()):
     st.session_state["_needs_save"] = True  # a save that didn't reach Notion goes again
 _T_SETTLE = time.time()
+reverse_invitational_once(state)
 retire_stale_timer(state)
 if not state.get("paint_refund_v1"):  # 🎨 paints became cheaper accents: give back the difference on ones you bought
     _old_paint = {"apex": 300, "mugen": 500, "nsx": 700, "ctr": 1000, "valencia": 1400, "longbeach": 1800, "sonic": 2400}
