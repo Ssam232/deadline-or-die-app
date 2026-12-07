@@ -2620,14 +2620,26 @@ def invitational(state: dict) -> dict | None:
     return dict(base, inv=True, fee=round(300 * lf), prize=[round(800 * lf), round(400 * lf), round(150 * lf)])
 
 
-@st.fragment(run_every=2)
 def _race_result(rp: dict) -> None:
-    """The result stays hidden until the cars cross the line, then reveals itself (and refreshes your coins)."""
+    if rp.get("revealed"):
+        kind, msg, *_ = rp["result"]
+        getattr(st, kind)(msg)
+        st.markdown(rp["why"])
+    else:
+        _race_wait(rp)
+
+
+@st.fragment(run_every=1)
+def _race_wait(rp: dict) -> None:
+    """The result stays hidden until the cars cross the line (checked every second), then reveals itself and
+    refreshes your coins. ⏭ Skip shows it now."""
     if not rp.get("revealed"):
         left = rp["reveal_at"] - time.time()
         if left > 0:
-            st.caption(f"🏁 Result in {int(left) + 1}s — watch it play out.")
-            return
+            c1, c2 = st.columns([3, 1], vertical_alignment="center")
+            c1.caption(f"🏁 Result in {int(left) + 1}s — watch it play out.")
+            if not c2.button("⏭ Skip", key="race_skip", use_container_width=True):
+                return
         rp["revealed"] = True
         kind, msg, snd, party = rp["result"]
         st.session_state["sound"] = snd
@@ -2679,13 +2691,10 @@ def rival_car(rating: float, rng=random, cls: str | None = None, taken: set | No
     return c["name"], next(lbl for cut, lbl in TUNES if f < cut)
 
 
-RACE_REVEAL_MAX = 5  # ⏱️ seconds from lights out to the result, whatever the race
-
-
 def race_seconds(track: dict) -> float:
-    """How long the replay plays: 3.5 s for a 3-lap sprint up to 4.5 s for the longest, so the result is always
-    up inside RACE_REVEAL_MAX."""
-    return min(4.5, 3 + 0.12 * track["laps"])
+    """How long the replay plays: about a second a lap (6 s for a 3-lap sprint, 14 s for 10 laps, capped at 20).
+    The result shows the moment the field is home, and ⏭ Skip shows it straight away."""
+    return min(20.0, 3 + 1.1 * track["laps"])
 
 
 def simulate_race(state: dict, track: dict, kind: str = "race") -> None:
@@ -2785,12 +2794,18 @@ def simulate_race(state: dict, track: dict, kind: str = "race") -> None:
                 f"×{mult:.2f}. Move up a track for full prizes.")
     elif fast_:
         why += f"\n- 🪜 You're quicker than the {track['name']} grid, so you had the pace. Each win here makes this grid a bit faster."
-    secs = min(RACE_REVEAL_MAX - 0.4, race_seconds(track) * len(history) / ticks)  # the field comes home inside 5 s
+    secs = race_seconds(track) * len(history) / ticks  # same pace; a little longer while the field comes home
     why += f"\n- 🏷️ {CLASS_LABEL[cls_]} class: everyone's in a {CLASS_LABEL[cls_].split(' ', 1)[1]} car."
     why += "\n- 🏎️ The grid: " + " · ".join(
-        f"P{k} {f['name']} ({f['car']}{', ' + f['tune'] if f['tune'] else ''})"
+        f"P{k} {f['name']} ({f['car']}{', ' + f['tune'] if f['tune'] else ''}, **{f['rating']:.0f}**)"
         + (f" +{track['laps'] - f['laps']} lap{'s' * (track['laps'] - f['laps'] != 1)}" if f.get("laps") and f["laps"] < track["laps"] else "")
         for k, f in enumerate(order, 1))
+    why += (f"\n- 📊 Pace on the day: you **{you['rating']:.0f}** (car {yr:.0f}, ±5 on the day)"
+            + (f", the winner **{winner['rating']:.0f}**" if not winner.get("you") else "")
+            + f". Field: {lo_:.0f}–{hi_:.0f}" + (f" (🔥 heat +{heat:.0f})" if heat else "") + ".")
+    if kind == "inv":
+        why += ("\n- 🎟️ The Invitational builds its field around your pace (±6), so it's close to a coin flip by design: "
+                "the car that suits this track and a good day decide it. Parts this track rewards are the edge.")
     off_ = f"{down} lap{'s' * (down != 1)}" if down else f"{gap:.1f}s"
     if you["dnf"]:
         res = ("error", f"💥 DNF at {track['name']} — the car gave out. Repair it before the next race.", "fail", False)
@@ -2807,7 +2822,7 @@ def simulate_race(state: dict, track: dict, kind: str = "race") -> None:
                                down=[track["laps"] - (f.get("laps") or track["laps"]) for f in field],
                                cars=[html.escape(f["car"] + (" · " + f["tune"] if f["tune"] else "")) for f in field]),
         "why": why, "title": title_, "result": res, "payout": payout,
-        "reveal_at": time.time() + min(secs + 0.4, RACE_REVEAL_MAX), "revealed": False,
+        "reveal_at": time.time() + secs, "revealed": False,
     }
     st.rerun()
 
@@ -10504,6 +10519,9 @@ with tab_race:
                            "around your pace: no easy wins, no sandbagging. Once a week, no ticket needed.")
                 st.markdown(f"<div class='dod-tiles'><div><small>Laps</small><b>{inv_['laps']}</b></div>"
                             f"<div><small>Entry + ⛽</small><b>{inv_['fee']} + {run_cost(state, inv_)} 🪙</b></div>"
+                            f"<div><small>Your car</small><b>{track_rating(state, inv_):.0f}</b></div>"
+                            f"<div><small>Field</small><b>{track_rating(state, inv_) - 6 + 3 * state.get('rival_heat', 0):.0f}–"
+                            f"{track_rating(state, inv_) + 6 + 3 * state.get('rival_heat', 0):.0f}</b></div>"
                             f"<div><small>Purse</small><b>🥇{inv_['prize'][0]} 🥈{inv_['prize'][1]} 🥉{inv_['prize'][2]}</b></div>"
                             f"<div><small>Win</small><b>🏆 trophy</b></div></div>", unsafe_allow_html=True)
                 cost_ = inv_["fee"] + run_cost(state, inv_)
