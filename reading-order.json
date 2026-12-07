@@ -121,91 +121,96 @@
  },
  {
   "code": "C09",
+  "doi": "10.3389/fphys.2019.01335",
+  "title": "Diaphragm Involvement in Heart Failure: Mere Consequence of Hypoperfusion or Mediated by HF-Related Pro-inflammatory Cytokine Storms?"
+ },
+ {
+  "code": "C10",
   "doi": "10.1152/ajpheart.00085.2007",
   "title": "Diaphragm single-fiber weakness and loss of myosin in congestive heart failure rats"
  },
  {
-  "code": "C10",
+  "code": "C11",
   "doi": "10.1016/j.ijcard.2008.12.042",
   "title": "Heart failure decreases passive tension generation of rat diaphragm fibers"
  },
  {
-  "code": "C11",
+  "code": "C12",
   "doi": "10.1002/ejhf.73",
   "title": "Diaphragm Dysfunction in Heart Failure is Accompanied by Increases in Neutral Sphingomyelinase Activity and Ceramide Content"
  },
  {
-  "code": "C12",
+  "code": "C13",
   "doi": "10.1152/ajplung.00035.2008",
   "title": "Proteasome inhibition improves diaphragm function in congestive heart failure rats"
  },
  {
-  "code": "C13",
+  "code": "C14",
   "doi": "10.1113/jp280899",
   "title": "Abnormal skeletal muscle blood flow, contractile mechanics and fibre morphology in a rat model of obese-HFpEF."
  },
  {
-  "code": "C14",
+  "code": "C15",
   "doi": "10.1371/journal.pone.0011494",
   "title": "Upregulation of PPARβ/δ Is Associated with Structural and Functional Changes in the Type I Diabetes Rat Diaphragm"
  },
  {
-  "code": "C15",
+  "code": "C16",
   "doi": "10.1152/japplphysiol.00797.2014",
   "title": "Role of intrinsic aerobic capacity and ventilator-induced diaphragm dysfunction"
  },
  {
-  "code": "C16",
+  "code": "C17",
   "doi": "10.1371/journal.pone.0006117",
   "title": "Artificial Selection for Whole Animal Low Intrinsic Aerobic Capacity Co-Segregates with Hypoxia-Induced Cardiac Pump Failure"
  },
  {
-  "code": "C17",
+  "code": "C18",
   "doi": "10.3389/fcvm.2021.751864",
   "title": "Influence of Intrinsic Aerobic Exercise Capacity and Sex on Cardiac Injury Following Acute Myocardial Ischemia and Reperfusion"
  },
  {
-  "code": "C18",
+  "code": "C19",
   "doi": "10.1042/bsr20201707",
   "title": "A 12-week aerobic exercise intervention results in improved metabolic function and lower adipose tissue and ectopic fat in high-fat diet fed rats."
  },
  {
-  "code": "C19",
+  "code": "C20",
   "doi": "10.3390/ijerph15102301",
   "title": "Exercise Training Attenuates Obesity-Induced Skeletal Muscle Remodeling and Mitochondria-Mediated Apoptosis in the Skeletal Muscle."
  },
  {
-  "code": "C20",
+  "code": "C21",
   "doi": "10.1113/ep092015",
   "title": "High‐intensity interval training improves cardiomyocyte contractile function and myofilament sensitivity to intracellular Ca 2+ in obese rats"
  },
  {
-  "code": "C21",
+  "code": "C22",
   "doi": "10.1002/jor.70299",
   "title": "Variation in Intrinsic Aerobic Capacity Reveals Distinct Differences in the Maintenance of Rat Knee Joint Integrity"
  },
  {
-  "code": "C22",
+  "code": "C23",
   "doi": "10.1002/jor.23103",
   "title": "Response to diet‐induced obesity produces time‐dependent induction and progression of metabolic osteoarthritis in rat knees"
  },
  {
-  "code": "C23",
+  "code": "C24",
   "doi": "10.1302/2046-3758.74.bjr-2017-0201.r2",
   "title": "High-fat/high-sucrose diet-induced obesity results in joint-specific development of osteoarthritis-like degeneration in a rat model"
  },
  {
-  "code": "C24",
+  "code": "C25",
   "doi": "10.1177/19476035231193090",
   "title": "Aerobic and Resistance Training Attenuate Differently Knee Joint Damage Caused by a High-Fat–High-Sucrose Diet in a Rat Model"
  },
  {
-  "code": "C25",
+  "code": "C26",
   "doi": "10.1038/352536a0",
   "title": "The mdx mouse diaphragm reproduces the degenerative changes of Duchenne muscular dystrophy"
  },
  {
-  "code": "C26",
+  "code": "C27",
   "doi": "",
   "title": "The role of fibrosis in Duchenne muscular dystrophy."
  },
@@ -221,31 +226,36 @@
  },
  {
   "code": "D03",
+  "doi": "10.1073/pnas.2209441119",
+  "title": "Titin force in muscle cells alters lattice order, thick and thin filament protein formation"
+ },
+ {
+  "code": "D04",
   "doi": "10.1002/mus.21987",
   "title": "Exercise and Duchenne muscular dystrophy: toward evidence-based exercise prescription."
  },
  {
-  "code": "D04",
+  "code": "D05",
   "doi": "10.1002/jcp.25573",
   "title": "Mild Aerobic Exercise Training Hardly Affects the Diaphragm of mdx Mice"
  },
  {
-  "code": "D05",
+  "code": "D06",
   "doi": "10.1111/j.1464-5491.2008.02523.x",
   "title": "Prevalence and projections of diabetes and pre‐diabetes in adults in Sri Lanka—Sri Lanka Diabetes, Cardiovascular Study (SLDCS)"
  },
  {
-  "code": "D06",
+  "code": "D07",
   "doi": "10.1111/j.1467-789x.2010.00746.x",
   "title": "Prevalence of overweight and obesity in Sri Lankan adults"
  },
  {
-  "code": "D07",
+  "code": "D08",
   "doi": "10.1371/journal.pone.0031309",
   "title": "High prevalence of cardio-metabolic risk factors in a young urban Sri-Lankan population."
  },
  {
-  "code": "D08",
+  "code": "D09",
   "doi": "10.1186/s12890-026-04390-0",
   "title": "Prevalence of Chronic Obstructive Pulmonary Disease (COPD) in Sri Lankan adults: results of a cross sectional study"
  }
