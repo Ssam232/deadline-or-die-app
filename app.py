@@ -8222,8 +8222,12 @@ h1,h2,h3,h4,.dod-next .t,[data-testid="stExpander"] summary p{text-wrap:balance}
 [class*="st-key-q_pick_z"] button[data-variant="pills"]:is(:hover,:focus-visible) p{
   animation:dodPan 7s ease-in-out .35s infinite alternate}
 @keyframes dodPan{0%,10%{transform:translateX(0)}90%,100%{transform:translateX(min(0px,calc(100cqw - 100% - 26px)))}}
-@media (prefers-reduced-motion:reduce){[class*="st-key-q_pick_z"] button[data-variant="pills"] p{animation:none;
-  white-space:normal}}
+[class*="st-key-q_pick_z"] button[data-variant="pills"] p{text-align:left}
+/* with animations off (a system setting), no pan: the whole name wraps onto as many lines as it needs */
+@media (prefers-reduced-motion:reduce){
+  [class*="st-key-q_pick_z"] button[data-variant="pills"]{height:auto!important;min-height:0!important;padding:6px 14px}
+  [class*="st-key-q_pick_z"] button[data-variant="pills"] p{animation:none!important;white-space:normal;
+    line-height:1.35;overflow-wrap:anywhere}}
 [data-testid="stToast"]{backdrop-filter:blur(14px) saturate(1.3);background:rgba(27,31,39,.84)!important;
   border:1px solid var(--line);border-radius:14px!important;box-shadow:0 12px 32px rgba(0,0,0,.45)}
 @media (max-width:640px){
