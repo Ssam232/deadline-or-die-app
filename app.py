@@ -6607,14 +6607,57 @@ def _timer_js_state(state: dict, tm: dict | None) -> str:
         "GT": "pins" in tm, "PI": int(tm.get("pins", 0)), "PO": int(tm.get("pouts", 0))}).replace("</", "<\\/")
 
 
+# 🔔 Desktop alerts: when the app isn't the window you're looking at, the timer's moments (break, back to work, the
+# flag, flow check-ins) come up as a system notification with a chime. Scheduled in a worker so a hidden or covered
+# tab doesn't hold them back; rescheduled whenever the timer changes. Lives in the page, installed once.
+ALERTS_JS = r"""(function(){var W=window;if(W.__dodAlertInit==='v1')return;W.__dodAlertInit='v1';
+var wk=null,fired={};
+try{wk=new Worker(URL.createObjectURL(new Blob(['var T=[];onmessage=function(e){T.forEach(clearTimeout);T=[];'+
+ '(e.data||[]).forEach(function(x){T.push(setTimeout(function(){postMessage(x)},Math.max(0,x.at-Date.now())))})}'],
+ {type:'text/javascript'})));}catch(e){}
+function chime(kind){try{var A=W.__dodAC=W.__dodAC||new (W.AudioContext||W.webkitAudioContext)();if(A.state==='suspended')A.resume();
+ var seq={brk:[[784,0,.28],[523,.32,.45]],go:[[440,0,.16],[440,.35,.16],[880,.7,.5]],fin:[[523,0,.16],[659,.18,.16],[784,.36,.16],[1047,.54,.6]],
+  chk:[[988,0,.14],[988,.22,.14]]}[kind]||[];
+ seq.forEach(function(x){var o=A.createOscillator(),g=A.createGain(),t=A.currentTime+x[1];o.type='triangle';o.frequency.value=x[0];
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.3,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+x[2]);
+  o.connect(g);g.connect(A.destination);o.start(t);o.stop(t+x[2]+.05);});}catch(e){}}
+function away(){return document.hidden||!document.hasFocus();}
+function show(x){var k=x.id;if(fired[k])return;fired[k]=1;if(!away())return;  // in front of you, the clock says it itself
+ chime(x.kind);
+ try{if(W.Notification&&Notification.permission==='granted'){var n=new Notification(x.title,{body:x.body,tag:'dod-timer',
+  renotify:true,requireInteraction:x.kind==='fin'});n.onclick=function(){try{W.focus();}catch(e){}n.close();};}}catch(e){}
+ var t0=document.title,on=true,iv=setInterval(function(){document.title=on?x.title:t0;on=!on;},1000);
+ function stop(){clearInterval(iv);document.title=t0;}W.addEventListener('focus',stop,{once:true});setTimeout(stop,120000);}
+if(wk)wk.onmessage=function(e){show(e.data);};
+W.__dodAlerts=function(){var s=W.__dodTimer;if(!wk)return;if(!s||s.PA){wk.postMessage([]);return;}
+ var now=Date.now()+(s.OFF||0),e=Math.max(0,(now-s.S-s.PT+s.SK)/60000),ev=[],W_=s.W,B=s.B,T=s.T,id=s.S+':';
+ function add(m,kind,title,body){if(m>e)ev.push({at:Date.now()+(m-e)*60000,kind:kind,title:title,body:body,id:id+kind+':'+m});}
+ if(s.FL){if(s.CHK)for(var m=s.CHK;m<=240;m+=s.CHK)add(m,'chk','🌊 Flow check-in · '+m+' min','Still going? Tap back in to keep it counting.');
+  add(240,'fin','🏁 Flow ceiling · 4 h','That\'s the cap. Stop and log it.');}
+ else{if(W_&&B){var c=W_+B;for(var k=0;(k+1)*W_<T&&k<20;k++){
+   add(k*c+W_,'brk','☕ Break · '+B+' min','Stint '+(k+1)+' done. Stand up, water, eyes off the screen.');
+   add((k+1)*c,'go','🏁 Back to work · stint '+(k+2),s.title);}}
+  add(s.WALL||T,'fin','🏁 Session done','Back to the app to log it: '+s.title);}
+ wk.postMessage(ev);};
+W.__dodAlertsAsk=function(){if(!W.Notification){alert('This browser has no desktop notifications.');return;}
+ Notification.requestPermission().then(function(p){if(p==='granted'){new Notification('🔔 Desktop alerts on',{body:
+  'Breaks, back-to-work and the flag will pop up here when the app is behind other windows.'});chime('chk');}
+  else alert('Notifications are blocked for this site. Allow them in the address bar (the icon left of the URL), then try again.');});};
+})();"""
+
+
 def _timer_hook_js(state_json: str) -> str:
     """Runs in each clock frame: hands the page the latest timer and installs the pop-out manager once."""
     mgr = json.dumps(POP_MANAGER_JS).replace("</", "<\\/")
+    alerts = json.dumps(ALERTS_JS).replace("</", "<\\/")
     return (f"(function(){{var P;try{{P=parent;P.document;}}catch(e){{return;}}"
             f"var s={state_json};if(s)s.OFF=(function(d){{return Math.abs(d)>120000?Math.round(d/900000)*900000:0}})"
             f"({int(time.time() // 60 * 60000)}-Date.now());P.__dodTimer=s;"
             f"if(P.__dodPopInit!=='v4'){{var sc=P.document.createElement('script');sc.textContent={mgr};"
-            f"P.document.body.appendChild(sc);sc.remove();}}if(P.__dodPush)P.__dodPush();}})();")
+            f"P.document.body.appendChild(sc);sc.remove();}}"
+            f"if(P.__dodAlertInit!=='v1'){{var sa=P.document.createElement('script');sa.textContent={alerts};"
+            f"P.document.body.appendChild(sa);sa.remove();}}"
+            f"if(P.__dodPush)P.__dodPush();if(P.__dodAlerts)P.__dodAlerts();}})();")
 
 
 def _popout_click_js() -> str:
@@ -6742,7 +6785,7 @@ svg{{width:100%;max-width:{660 if big else 340}px;height:auto;display:block}}
  <text id="t" x="146" y="164" text-anchor="end"></text>
  <text id="p" x="154" y="160" text-anchor="start"></text>
  <g id="car"><circle id="halo" r="10" fill="{acc}"/>{sprite}</g>
-</svg><div id="flag"><i></i><b></b></div><div id="s"></div><div class="bt"><button onclick="{pop}" title="Open the clock in its own small window">⧉ Pop out</button><button id="fw" onclick="dodFocus(false)" title="Just the timer, filling this browser tab">▣ Fill tab</button><button id="fs" onclick="dodFocus(true)" title="Just the timer, filling the whole screen">⛶ Full screen</button></div></div>
+</svg><div id="flag"><i></i><b></b></div><div id="s"></div><div class="bt"><button onclick="{pop}" title="Open the clock in its own small window">⧉ Pop out</button><button id="fw" onclick="dodFocus(false)" title="Just the timer, filling this browser tab">▣ Fill tab</button><button id="fs" onclick="dodFocus(true)" title="Just the timer, filling the whole screen">⛶ Full screen</button><button onclick="try{{parent.__dodAlertsAsk&&parent.__dodAlertsAsk()}}catch(e){{}}" title="Pop-ups on this computer for breaks, back to work and the flag, when the app is behind other windows">🔔 Alerts</button></div></div>
 <script>
 // sounds mix with your music instead of pausing it (iOS 17+ audio session; harmless elsewhere)
 try{{if(navigator.audioSession)navigator.audioSession.type='ambient';
