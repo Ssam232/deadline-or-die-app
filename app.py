@@ -75,6 +75,7 @@ import insights as I
 import daily
 import dailies as DL
 import commitments as CM
+import lootbox as LB
 import crew as CR
 import rank as RK
 import locks as LK
@@ -1619,6 +1620,139 @@ def open_crate(state: dict, t: dict) -> str:
     return f"📦💰💰💰 **JACKPOT — +{n} coins!!!**"
 
 
+# ── 🎁 loot boxes (lootbox.py): journal → gold, prayers on time → silver ──
+def _crate_car(state: dict) -> dict | None:
+    """The car a crate gives: the cheapest one you don't own that's a step up from what you drive (else any)."""
+    car = state["car"]
+    owned = set(car.get("owned", ["civic_si"]))
+    cur = CAR_BY_ID.get(car.get("model"), CARS[0])["base"]
+    pool = sorted([c for c in CARS if c["id"] not in owned], key=lambda c: (c["base"] <= cur, c["base"]))
+    return pool[0] if pool else None
+
+
+def crate_apply(state: dict, kind: str, tier: str) -> tuple[str, str]:
+    """Pay out one crate result. Returns (message, sound)."""
+    car, gold = state["car"], tier == "gold"
+    tok = state.setdefault("tokens", {"double": 0, "upgrade": 0})
+    if kind == "coins_s":
+        n = random.randint(15, 35) if gold else random.randint(5, 15)
+        bank(state, n, "🎁 Crate")
+        return f"🪙 **+{n} coins**", "win"
+    if kind == "coins_m":
+        n = random.randint(50, 90) if gold else random.randint(25, 45)
+        bank(state, n, "🎁 Crate")
+        return f"💰 **Coin bag: +{n}**", "win"
+    if kind == "xp":
+        n = 25 if gold else 10
+        state["xp"] += n
+        return f"⭐ **+{n} XP**", "win"
+    if kind in ("repair", "repair_s"):
+        n = 20 if kind == "repair" else 8
+        car["condition"] = min(100, car["condition"] + n)
+        return f"🔧 **Pit crew: +{n}% condition**", "win"
+    if kind == "shield":
+        state["shields"] = state.get("shields", 0) + 1
+        return f"🛡️ **Streak shield** (you have {state['shields']})", "jackpot"
+    if kind == "double":
+        tok["double"] = tok.get("double", 0) + 1
+        return "⚡ **2× token**: your next finish pays double", "jackpot"
+    if kind == "upgrade":
+        tok["upgrade"] = tok.get("upgrade", 0) + 1
+        return "🔩 **Free-upgrade token**: install any part for free in the Garage", "jackpot"
+    if kind == "part":
+        open_ = [k for k in PARTS if car["parts"][k] < 5]
+        if not open_:
+            bank(state, 120, "🎁 Crate (parts maxed)")
+            return "⚙️ Crate parts maxed, so **+120 coins**", "jackpot"
+        k = random.choice(open_)
+        car["parts"][k] += 1
+        return f"⚙️ **Free part: {PARTS[k]['icon']} {PARTS[k]['label']} → L{car['parts'][k]}**", "jackpot"
+    if kind == "jackpot":
+        bank(state, 300, "🎁 Crate JACKPOT")
+        return "💎💎💎 **JACKPOT: +300 coins**", "jackpot"
+    if kind == "dud":
+        bank(state, -15, "🎁 Crate dud")
+        return "🧨 **Dud.** It went off in your hands: −15 coins. Next one's better.", "fail"
+    if kind == "fragment":
+        state["key_fragments"] = state.get("key_fragments", 1) + 1
+        if state["key_fragments"] >= LB.FRAGMENTS_FOR_CAR:
+            state["key_fragments"] -= LB.FRAGMENTS_FOR_CAR
+            kind = "car"
+        else:
+            return (f"🔑 **Key fragment** · {state['key_fragments']}/{LB.FRAGMENTS_FOR_CAR}. "
+                    f"{LB.FRAGMENTS_FOR_CAR - state['key_fragments']} more and the keys are yours."), "jackpot"
+    m = _crate_car(state)  # kind == "car"
+    if not m:
+        bank(state, 1000, "🎁 Crate car (garage full)")
+        return "🏎️ **A car!** You own them all, so **+1,000 coins**", "jackpot"
+    car.setdefault("owned", ["civic_si"]).append(m["id"])
+    return f"🏎️🏎️🏎️ **A CAR: the {m['name']} is yours.** Swap to it in the Garage.", "jackpot"
+
+
+def _reel_html(strip: list[str], kind: str, msg: str) -> str:
+    cells = "".join(f"<div class='c' style='--k:{LB.LABEL[k][2]}'><b>{LB.LABEL[k][0]}</b><span>{html.escape(LB.LABEL[k][1])}</span></div>"
+                    for k in strip)
+    col = LB.LABEL[kind][2]
+    return f"""<style>body{{margin:0;font-family:system-ui,sans-serif;background:transparent;color:#ece8df}}
+.w{{position:relative;overflow:hidden;height:118px;border-radius:14px;background:#14161c;border:1px solid #2a2f3a}}
+.s{{display:flex;gap:8px;padding:12px;will-change:transform}}
+.c{{flex:0 0 92px;height:92px;border-radius:10px;background:#1d212b;border-bottom:4px solid var(--k);display:flex;
+ flex-direction:column;align-items:center;justify-content:center;gap:4px}}
+.c b{{font-size:34px;line-height:1}}.c span{{font-size:11px;color:#9aa0ad;text-align:center}}
+.m{{position:absolute;left:50%;top:0;bottom:0;width:3px;background:#ffd166;box-shadow:0 0 12px #ffd166;transform:translateX(-50%)}}
+.r{{margin-top:10px;font-size:15px;opacity:0;transition:opacity .4s}}.r.on{{opacity:1}}
+.flash{{animation:fl .6s ease 3}}@keyframes fl{{50%{{box-shadow:0 0 0 3px {col},0 0 40px {col}}}}}</style>
+<div class="w" id="w"><div class="s" id="s">{cells}</div><div class="m"></div></div><div class="r" id="r">{html.escape(msg.replace('**', ''))}</div>
+<script>
+const s=document.getElementById('s'),w=document.getElementById('w'),cw=100,target=32;
+const stop=-(target*cw+46-w.clientWidth/2)+(Math.random()*40-20);
+s.animate([{{transform:'translateX(0)'}},{{transform:'translateX('+stop+'px)'}}],{{duration:5200,easing:'cubic-bezier(.08,.6,.12,1)',fill:'forwards'}});
+let A;try{{A=new (window.AudioContext||window.webkitAudioContext)();}}catch(e){{}}
+let last=0;const t0=performance.now();(function tick(){{const m=new DOMMatrix(getComputedStyle(s).transform),i=Math.floor(-m.m41/cw);
+ if(i!==last&&A){{last=i;const o=A.createOscillator(),g=A.createGain();o.frequency.value=1200;g.gain.value=.03;o.connect(g);g.connect(A.destination);
+ o.start();o.stop(A.currentTime+.02);}}if(performance.now()-t0<5300)requestAnimationFrame(tick);
+ else{{w.classList.add('flash');document.getElementById('r').classList.add('on');}}}})();
+</script>"""
+
+
+def render_crates(state: dict) -> None:
+    """🎁 Crates waiting to be opened, with the reel, the key-fragment collection, luck and the pity meter."""
+    box = st.session_state.get("crate_open")
+    crates = LB.pending(state, now())
+    if not crates and not box:
+        return
+    with st.container(border=True, key="crates"):
+        lk, lh = LB.luck(state, now()), LB.lucky_hour(now().date())
+        fr = state.get("key_fragments", 1)
+        pity = state.get("crate_pity", {})
+        st.markdown(f"#### 🎁 Crates" + (f" · {len(crates)} to open" if crates else ""))
+        st.caption(f"🔑 Keys **{fr}/{LB.FRAGMENTS_FOR_CAR}** to a free car · 🍀 luck **×{lk:.2f}**"
+                   + (" (lucky hour!)" if now().hour == lh else f" · lucky hour today: {lh % 12 or 12} {'AM' if lh < 12 else 'PM'}")
+                   + f" · rare guaranteed in 🟨 {LB.PITY['gold'] - pity.get('gold', 0)} / ⬜ {LB.PITY['silver'] - pity.get('silver', 0)}")
+        if box:
+            st.iframe(_reel_html(box["strip"], box["kind"], box["msg"]), height=160)
+            if st.button("Done", key="crate_done"):
+                st.session_state.pop("crate_open", None)
+                st.rerun()
+        for c in crates[:4]:
+            gold = c["tier"] == "gold"
+            if st.button(f"{'🟨 Gold' if gold else '⬜ Silver'} crate · {c['why']} · OPEN", key=f"crate_{c['id']}",
+                         type="primary" if gold else "secondary", use_container_width=True, disabled=bool(box)):
+                kind = LB.roll(state, c["tier"], now())
+                msg, snd = crate_apply(state, kind, c["tier"])
+                state["crates"] = [x for x in state["crates"] if x["id"] != c["id"]]
+                state.setdefault("crate_log", []).insert(0, {"at": now().isoformat(), "tier": c["tier"], "kind": kind})
+                del state["crate_log"][100:]
+                save_state(state)
+                st.session_state["crate_open"] = {"strip": LB.reel(kind, c["tier"]), "kind": kind, "msg": msg}
+                st.rerun()  # the reel tells you (no spoiler toast)
+        with st.expander("Odds"):
+            st.caption("🟨 Gold (journal): " + LB.odds_text("gold"))
+            st.caption("⬜ Silver (prayer on time): " + LB.odds_text("silver"))
+            st.caption(f"🍀 Luck multiplies the rare rows: +3% per day of journal streak (to +30%), ×1.5 in the "
+                       f"lucky hour. Unopened crates expire after {LB.EXPIRE_DAYS} days.")
+
+
 def tone_wav(notes: tuple) -> bytes:
     """Signature sounds — same cue every time so the brain learns it."""
     import struct
@@ -3113,6 +3247,15 @@ def _prayer_line(state: dict, count: int) -> str:
 def _dl_tap(state: dict, h: dict, d, delta: int) -> None:
     """+1 / ↩ as a click callback: the dailies card redraws already updated, without rerunning the page."""
     n_ = DL.tap(state, h["id"], d, delta)
+    if delta > 0 and PR.is_prayer_daily(h) and d == gtoday():  # ⬜ a prayer logged inside its window: silver crate
+        cur_ = PR.status(n_ - 1, now(), **PR.settings_of(state))["current"]
+        done_ = state.setdefault("prayer_crates", {}).setdefault(d.isoformat(), [])
+        if cur_ and n_ == cur_["i"] + 1 and cur_["name"] not in done_:
+            done_.append(cur_["name"])
+            for k_ in [k_ for k_ in state["prayer_crates"] if k_ < (d - timedelta(days=7)).isoformat()]:
+                state["prayer_crates"].pop(k_)
+            LB.grant(state, "silver", f"🕌 {cur_['name']} on time", now())
+            flash(f"🕌 {cur_['name']} on time: ⬜ a silver crate is waiting.", sound="win")
     if delta < 0 and n_ < h["target"] and DL.claimed(state, h["id"], d):
         back = DL.unclaim(state, h["id"], d, bank)
         flash(f"↩️ **{h['name']}** is under target again: claim undone, −{back} coins.", "info")
@@ -5725,13 +5868,21 @@ def _journal_form(state: dict, d, key: str) -> None:
             st.error("Pick a mood and an energy level first.")
             return
         got = J.close_day(state, d, {**ans, "mood": mood, "energy": energy}, now(), bank)
+        if d.isoformat() not in state.setdefault("journal_crates", []) and d >= J.journal_date(now()) - timedelta(days=1):
+            state["journal_crates"].append(d.isoformat())  # 🎁 one gold crate per day journaled
+            del state["journal_crates"][:-30]
+            js_ = state.get("journal_streak_day")
+            state["journal_streak"] = (int(state.get("journal_streak") or 0) + 1
+                                       if js_ == (d - timedelta(days=1)).isoformat() else 1)
+            state["journal_streak_day"] = d.isoformat()
+            LB.grant(state, "gold", f"📓 {d:%a} journal", now())
         tmr = next((x.strip(" -•") for x in (ans.get("tomorrow") or "").splitlines() if x.strip()), "")[:120]
         if to_q and tmr and d == J.journal_date(now()):
             p_ = Q.parse(tmr, now() + timedelta(days=1))
             state["draft"] = {"date": (d + timedelta(days=1)).isoformat(),
                               "items": [[tmr, p_["minutes"], p_["category"], False]]}
         save_state(state)
-        flash(f"📓 Day saved{f' · +{got}' if got else ''}. {J.MOODS[mood]} — see it any time in Log → Journal.")
+        flash(f"📓 Day saved{f' · +{got}' if got else ''}. {J.MOODS[mood]}. 🟨 A gold crate is waiting on Today.")
         st.rerun()
 
 
@@ -5747,6 +5898,10 @@ def render_close_day(state: dict) -> None:
                     "</div>", unsafe_allow_html=True)
         return
     late = d != now().date()
+    js_n = int(state.get("journal_streak") or 0) if state.get("journal_streak_day") == (d - timedelta(days=1)).isoformat() else 0
+    if js_n and d.isoformat() not in state.get("journal_crates", []):  # 🔥 what skipping tonight would cost
+        st.caption(f"🔥 Journal streak **{js_n}** · 🍀 crate luck ×{1 + min(10, js_n) * 0.03:.2f}. Close the day for a 🟨 gold "
+                   f"crate and make it {js_n + 1}; skip it and the streak (and the luck) reset.")
     with fold("closeday", "📓 **Close the day**" + (f" :gray[{d:%A} · open till {J.PM_CLOSES} AM]" if late else ""), card=True) as _fo:
         if _open(_fo):  # collapsed = not built (faster page, smaller download)
             st.caption(f"Two taps and a few lines. +{J.PM_BASE} for the taps, +{J.PM_PER_ANSWER} per real answer "
@@ -9090,6 +9245,8 @@ with tab_today:
         with c_main:
             with st.container(key="tg_checkin"):
                 render_checkin(state)
+            with st.container(key="tg_crates"):
+                render_crates(state)
             with st.container(key="tg_today"):
                 render_today(state)
             _sec("tg_h_show", "Show up", "the things you said you'd be at, and the daily basics")

@@ -544,6 +544,11 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
                          "finishes pay +25% until you're out.")
             if SH.held_total(save):
                 body += f"\n🛡️ {SH.held_total(save)} held — finish one task and it's cancelled."
+            import lootbox as LB_
+            lh_ = LB_.lucky_hour(today)
+            n_cr = len(save.get("crates", []))
+            body += (f"\n🍀 Lucky hour today: {lh_ % 12 or 12} {'AM' if lh_ < 12 else 'PM'} (crates roll luckier)"
+                     + (f" · 🎁 {n_cr} crate{'s' * (n_cr != 1)} waiting" if n_cr else ""))
             body += "\n" + V.pick(["⏱️ Focus challenges can drop any time today. Keep your phone close.",
                                    "🎙️ Valenti: 'The grid's set, the lights are warm. Make it count.'",
                                    "🧑‍🔧 Pit wall: one honest session before lunch sets up the whole day.",
