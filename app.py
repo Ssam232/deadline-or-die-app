@@ -1657,6 +1657,45 @@ def timer_live(tm: dict | None) -> bool:
     return bool(tm and tm.get("start")) and now() - parse_dt(tm["start"]) < timedelta(hours=TIMER_MAX_H)
 
 
+def fix_tkd_attendance_once(state: dict) -> None:
+    """↩️ One-off (asked for on Dec 11, 2026, with the Team Alpha 2027 list as proof): Taekwondo was attended, just
+    not checked in. Every TKD flake or short week in the last 10 days becomes attended, its cost and rival heat come
+    back, and the streak it broke is restored. Runs once."""
+    if state.get("tkd_fix_2026_12"):
+        return
+    state["tkd_fix_2026_12"] = True
+    since, fixed, back = now() - timedelta(days=10), [], 0
+    for c in CM.items(state, False):
+        if not re.search(r"taekwondo|\btkd\b|tae kwon do", c.get("name", ""), re.I):
+            continue
+        for k, r in list(state.get("attendance", {}).items()):
+            if not k.startswith(c["id"] + "|") or r.get("status") != "flaked":
+                continue
+            d = date.fromisoformat(k.split("|", 1)[1])
+            if datetime.combine(d, datetime.min.time(), TZ) < since:
+                continue
+            r.update(status="attended", how="proof (team list photo)", fixed=now().isoformat())
+            cost = int(r.pop("cost", 0) or 0)
+            if cost:
+                back += cost
+                state["rival_heat"] = max(0, state.get("rival_heat", 0) - 1)
+            fixed.append(f"{c['name']} {d:%a %b} {d.day}")
+            c["streak"] = int(c.get("streak", 0)) + 1
+            c["best"] = max(int(c.get("best", 0)), c["streak"])
+        for e in state.get("ledger", []):  # a quota week marked short
+            if (e.get("delta", 0) < 0 and e["reason"].startswith(f"📍 {c['name']}: ") and "for the week of" in e["reason"]
+                    and parse_dt(e["ts"]) >= since and not e.get("fixed")):
+                e["fixed"] = True
+                back += -int(e["delta"])
+                fixed.append(e["reason"][2:].strip())
+    if back:
+        bank(state, back, "↩️ TKD attendance fixed (team list as proof)")
+    save_state(state)
+    if fixed:
+        flash(f"↩️ Taekwondo attendance fixed: {', '.join(fixed)} now count as attended, **+{back}** coins back"
+              + (", rival heat eased." if back else "."), "success")
+
+
 def reverse_invitational_once(state: dict) -> None:
     """↩️ One-off (asked for on Dec 7, 2026): undo the last Invitational, run before the race fixes went in. Entry and
     running costs back (less any prize), the car's wear back, the result and any trophy struck, and this week's
@@ -8862,6 +8901,7 @@ if st.session_state.pop("_resave", False) or (getattr(_saver(), "dirty", False) 
     st.session_state["_needs_save"] = True  # a save that didn't reach Notion goes again
 _T_SETTLE = time.time()
 reverse_invitational_once(state)
+fix_tkd_attendance_once(state)
 retire_stale_timer(state)
 if not state.get("paint_refund_v1"):  # 🎨 paints became cheaper accents: give back the difference on ones you bought
     _old_paint = {"apex": 300, "mugen": 500, "nsx": 700, "ctr": 1000, "valencia": 1400, "longbeach": 1800, "sonic": 2400}
