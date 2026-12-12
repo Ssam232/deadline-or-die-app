@@ -1830,6 +1830,46 @@ def fix_tkd_attendance_once(state: dict) -> None:
               + (", rival heat eased." if back else "."), "success")
 
 
+def fix_spark_once(state: dict) -> None:
+    """↩️ One-off (asked for on Dec 11, 2026): "Spark After Dark" was attended (4 hours of it), so its DNF goes. A failed
+    task with that name is un-failed (penalty, car, heat, streak back; it doesn't use up the week's late try) and
+    finished, with its reward paid; a flaked commitment with that name becomes attended and its cost comes back."""
+    if state.get("spark_fix_2026_12"):
+        return
+    state["spark_fix_2026_12"] = True
+    pat, got = re.compile(r"spark\s*after\s*dark", re.I), []
+    for t in state.get("tasks", []):
+        if not pat.search(t.get("title", "")) or t.get("status") not in ("failed", "open"):
+            continue
+        was_failed = t["status"] == "failed"
+        back = unfail_task(state, t) if was_failed else 0
+        if was_failed and state.get("late_tries"):
+            state["late_tries"].pop()  # this isn't a late try
+        at = now()
+        reward, _why = compute_reward(state, t, at)
+        bank(state, reward, f"🏁 Done: {t['title']} (attended)")
+        t.update(status="done", earned=reward, completed_at=at.isoformat(), proof_kind="note",
+                 proof_note="Attended: 4 hours at the event (fixed by request).")
+        state["xp"] += int(t.get("xp") or 0)
+        state["streak"] = state.get("streak", 0) + 1
+        state["best_streak"] = max(state.get("best_streak", 0), state["streak"])
+        got.append(f"**{t['title']}**: DNF rescinded" + (f" (+{back} penalty back)" if back else "") + f", +{reward} for finishing")
+    for c in CM.items(state, False):
+        if not pat.search(c.get("name", "")):
+            continue
+        for k, r in state.get("attendance", {}).items():
+            if k.startswith(c["id"] + "|") and r.get("status") == "flaked":
+                cost = int(r.pop("cost", 0) or 0)
+                r.update(status="attended", how="fixed by request", fixed=now().isoformat())
+                if cost:
+                    bank(state, cost, f"↩️ Flake reversed: {c['name']}")
+                    state["rival_heat"] = max(0, state.get("rival_heat", 0) - 1)
+                got.append(f"**{c['name']}**: marked attended" + (f", +{cost} back" if cost else ""))
+    save_state(state)
+    if got:
+        flash("↩️ " + " · ".join(got) + ".", "success")
+
+
 def reverse_invitational_once(state: dict) -> None:
     """↩️ One-off (asked for on Dec 7, 2026): undo the last Invitational, run before the race fixes went in. Entry and
     running costs back (less any prize), the car's wear back, the result and any trophy struck, and this week's
@@ -9057,6 +9097,7 @@ if st.session_state.pop("_resave", False) or (getattr(_saver(), "dirty", False) 
 _T_SETTLE = time.time()
 reverse_invitational_once(state)
 fix_tkd_attendance_once(state)
+fix_spark_once(state)
 retire_stale_timer(state)
 if not state.get("paint_refund_v1"):  # 🎨 paints became cheaper accents: give back the difference on ones you bought
     _old_paint = {"apex": 300, "mugen": 500, "nsx": 700, "ctr": 1000, "valencia": 1400, "longbeach": 1800, "sonic": 2400}
