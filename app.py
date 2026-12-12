@@ -1831,10 +1831,14 @@ def fix_tkd_attendance_once(state: dict) -> None:
 
 
 def fix_spark_once(state: dict) -> None:
-    """↩️ One-off (asked for on Dec 11, 2026): "Spark After Dark" was attended (4 hours of it), so its DNF goes. A failed
+    """↩️ One-off (asked for on Dec 11, 2026): "Spark After Dark" was attended (7 hours of it), so its DNF goes. A failed
     task with that name is un-failed (penalty, car, heat, streak back; it doesn't use up the week's late try) and
     finished, with its reward paid; a flaked commitment with that name becomes attended and its cost comes back."""
     if state.get("spark_fix_2026_12"):
+        for t in state.get("tasks", []):  # it was 7 hours, not 4 (the note, if the fix already ran)
+            if t.get("proof_note") == "Attended: 4 hours at the event (fixed by request).":
+                t["proof_note"] = "Attended: 7 hours at the event (fixed by request)."
+                save_state(state)
         return
     state["spark_fix_2026_12"] = True
     pat, got = re.compile(r"spark\s*after\s*dark", re.I), []
@@ -1849,7 +1853,7 @@ def fix_spark_once(state: dict) -> None:
         reward, _why = compute_reward(state, t, at)
         bank(state, reward, f"🏁 Done: {t['title']} (attended)")
         t.update(status="done", earned=reward, completed_at=at.isoformat(), proof_kind="note",
-                 proof_note="Attended: 4 hours at the event (fixed by request).")
+                 proof_note="Attended: 7 hours at the event (fixed by request).")
         state["xp"] += int(t.get("xp") or 0)
         state["streak"] = state.get("streak", 0) + 1
         state["best_streak"] = max(state.get("best_streak", 0), state["streak"])
