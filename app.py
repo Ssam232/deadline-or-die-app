@@ -1874,6 +1874,44 @@ def fix_spark_once(state: dict) -> None:
         flash("↩️ " + " · ".join(got) + ".", "success")
 
 
+def fix_spark_tkd_2_once(state: dict) -> None:
+    """↩️ One-off (Dec 12, 2026): Spark After Dark paid as the 7 hours it was (its category's rate × 420 min, the
+    difference on top of what it already paid), and the Taekwondo streak rebuilt from attendance: every session in a
+    row back to the last real miss. Runs once."""
+    if state.get("spark_tkd_fix2_2026_12"):
+        return
+    state["spark_tkd_fix2_2026_12"] = True
+    got = []
+    for t in state.get("tasks", []):
+        if t.get("status") == "done" and re.search(r"spark\s*after\s*dark", t.get("title", ""), re.I):
+            v = V.value(t.get("category") or "admin", 420)
+            extra = max(0, v["reward"] - int(t.get("earned") or 0))
+            if extra:
+                bank(state, extra, f"↩️ {t['title']}: paid as 7 hours")
+                t["earned"] = int(t.get("earned") or 0) + extra
+                state["xp"] += max(0, v["xp"] - int(t.get("xp") or 0))
+            t.update(minutes=420, reward=v["reward"], xp=v["xp"])
+            got.append(f"**{t['title']}** paid as 7 hours (+{extra})")
+    att = state.get("attendance", {})
+    for c in CM.items(state, False):
+        if not re.search(r"taekwondo|\btkd\b|tae kwon do", c.get("name", ""), re.I):
+            continue
+        recs = sorted(((k.split("|", 1)[1], r) for k, r in att.items() if k.startswith(c["id"] + "|")), reverse=True)
+        run = 0
+        for _d, r in recs:
+            if r.get("status") in ("attended", "late", "visit"):
+                run += 1
+            elif r.get("status") in ("flaked", "missed"):
+                break
+        if run > int(c.get("streak") or 0):
+            c["streak"] = run
+            c["best"] = max(int(c.get("best") or 0), run)
+            got.append(f"**{c['name']}** streak rebuilt to 🔥{run}")
+    save_state(state)
+    if got:
+        flash("↩️ " + " · ".join(got) + ".", "success")
+
+
 def reverse_invitational_once(state: dict) -> None:
     """↩️ One-off (asked for on Dec 7, 2026): undo the last Invitational, run before the race fixes went in. Entry and
     running costs back (less any prize), the car's wear back, the result and any trophy struck, and this week's
@@ -9102,6 +9140,7 @@ _T_SETTLE = time.time()
 reverse_invitational_once(state)
 fix_tkd_attendance_once(state)
 fix_spark_once(state)
+fix_spark_tkd_2_once(state)
 retire_stale_timer(state)
 if not state.get("paint_refund_v1"):  # 🎨 paints became cheaper accents: give back the difference on ones you bought
     _old_paint = {"apex": 300, "mugen": 500, "nsx": 700, "ctr": 1000, "valencia": 1400, "longbeach": 1800, "sonic": 2400}
