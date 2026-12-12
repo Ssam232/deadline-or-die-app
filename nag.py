@@ -172,7 +172,7 @@ def daily_nags(save: dict, mem: dict, now: datetime, quiet: bool) -> list[tuple]
     for key, at_h, prio, title in (("h2230", 22.5, 5, "🔁 LAST CALL on dailies"), ("h20", 20, 4, "🔁 Dailies still open")):
         if stake and hour_f >= at_h and not dm.get(key):
             dm["h20"] = dm[key] = True
-            out.append((title, f"{' · '.join(lines)}\n−{stake} coins at {AL._close_word(save, gd, now.tzinfo)} if they're not done.", prio, ["repeat"]))
+            out.append((title, f"{' · '.join(lines)}\n−{stake} coins if they're not logged by 3 AM.", prio, ["repeat"]))
             break
     if not stt["done_today"] and not daily.slice_worked(save, gd) and not C.attended_on(save, gd) \
             and not quiet:

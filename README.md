@@ -119,6 +119,8 @@ Self-entered habits that must happen every day: 💧 water ×8, 🕌 prayers ×5
 
 **🗓️ Changing a daily's days.** In ⚙️ Manage dailies, open a daily's ⋯ menu, pick the days, Save days. It applies from tomorrow (today still counts as it was), the same anti-dodge rule as removing one.
 
+**↩️ Reclaim window.** Every day's dailies stay open until 3 AM, so after a night where you couldn't log (presenting, driving, out), you can still tick yesterday's off after midnight and it counts in full; the card says it's the reclaim window and how long is left. Misses are only charged after 3 AM (4 AM after a 🪂 bailout).
+
 **🧊 Daily freezes.** Your 🛡️ shields protect the day streak only. For dailies, buy a 🧊 freeze on the Dailies card (hold up to 2; the price follows your longest daily streak: 30 + 4 per day, max 250). At settle, each freeze saves the streak of a missed daily, longest streak first. The miss is still charged: the penalty is for the day, the streak is your history. There's no late claim: dailies close when your day ends.
 
 **🏁 How a race finishes.** The leader sets the distance. Everyone else finishes the next time they cross the line, so nobody stops mid-track: cars on the lead lap race to the flag, lapped cars are classified "+1 lap". Places are most laps first, then the order across the line.

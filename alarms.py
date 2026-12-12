@@ -265,7 +265,7 @@ def _day(save: dict, d: date, now: datetime) -> list[dict]:
     stake, lines = DL.at_stake(save, d)
     for hh, mm, prio, title in ((20, 0, 4, "🔁 Dailies still open"), (22, 30, 5, "🔁 LAST CALL on dailies")):
         out.append(_alarm(("dl", d, hh), datetime.combine(d, datetime.min.time(), now.tzinfo).replace(hour=hh, minute=mm),
-                          title, f"{' · '.join(lines)}\n−{stake} coins at {mid} if they're not done.", prio,
+                          title, f"{' · '.join(lines)}\n−{stake} coins if they're not logged by 3 AM (log tonight's as you go).", prio,
                           ["repeat"], bool(stake) and not rest))
     # ⏱️ committed slices still short: 8 PM and 10:30 PM, cancelled as soon as the timer covers them
     pen, lines = daily.slice_penalty(save, d)

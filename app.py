@@ -3436,6 +3436,11 @@ def render_dailies(state: dict) -> None:
                 stake, _ = DL.at_stake(state, today)
                 if done == len(rows):
                     note = "<div style='color:#2ec4b6;font-size:.88rem'>All done today ✅</div>"
+                elif today < now().date() and not bail_:  # ↩️ after midnight: still yesterday's, until 3 AM
+                    left_ = (DL.closes_at(today, TZ, _bailed(state), DAY_END) - now()).total_seconds() / 60
+                    note = (f"<div style='color:#8ab4ff;font-size:.88rem'>↩️ Reclaim window: these are still "
+                            f"<b>{today:%A}'s</b> dailies for <b>{hmin(max(0, left_))}</b>. Log what you did yesterday "
+                            "and it counts in full.</div>")
                 elif bail_:
                     left_ = (DL.closes_at(today, TZ, _bailed(state), DAY_END) - now()).total_seconds() / 60
                     note = ("<div style='color:#8ab4ff;font-size:.88rem'>🪂 Bailout day"
