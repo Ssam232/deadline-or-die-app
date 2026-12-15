@@ -1567,6 +1567,7 @@ def process_rust(state: dict) -> str | None:
     """Loss aversion: an idle car rusts. ANY real activity holds it off (a finish, a focus session, ticking a daily,
     the journal). Rust charged under the old finishes-only rule is given back."""
     idle = (now().date() - last_active(state)).days
+    idle -= sum(1 for i in range(1, idle + 1) if daily.on_vacation(state, now().date() - timedelta(days=i)))  # 🏖️
     due = max(0, idle - IDLE_GRACE_DAYS)
     if due < state["rust_days"]:  # you were active after all: the rust comes off
         back = RUST_PER_DAY * (state["rust_days"] - due)
@@ -1982,6 +1983,16 @@ def under_the_flag(state: dict, t: dict) -> bool:
 def process_overdue(state: dict) -> list[str]:
     grace = timedelta(minutes=state["settings"]["grace_minutes"])
     msgs = []
+    if daily.on_vacation(state, gtoday()):  # 🏖️ nothing fails while you're away
+        return msgs
+    back = gtoday()
+    for t in state["tasks"]:  # 🏖️ deadlines that fell inside a vacation wait for the end of your first day back
+        if t["status"] == "open" and now() > parse_dt(t["deadline"]) + grace:
+            dd = night_day(parse_dt(t["deadline"]))
+            if daily.on_vacation(state, dd) and not t.get("vac_moved"):
+                t["vac_moved"] = t["deadline"]
+                t["deadline"] = (daily.day_close(state, back, TZ)).isoformat()
+                msgs.append(f"🏖️ **{t['title']}** came due while you were away: it's due tonight instead.")
     for t in state["tasks"]:
         if t["status"] == "open" and now() > parse_dt(t["deadline"]) + grace and not under_the_flag(state, t):
             msgs.append(fail_task(state, t, "Missed deadline"))
@@ -4481,12 +4492,48 @@ def render_day_end(state: dict) -> None:
                 st.warning(msg_)
 
 
+def render_vacation(state: dict) -> None:
+    """🏖️ Book days off from the yearly allowance (at least a day ahead), see what's coming, end one early."""
+    today = gtoday()
+    with st.container(border=True, key="vacation"):
+        st.markdown("#### 🏖️ Vacation")
+        left = daily.VACATION_DAYS_A_YEAR - daily.vacation_days_used(state, today.year)
+        st.caption(f"Whole days off: no qualifying, no zero days, dailies and commitments don't charge, streaks hold, "
+                   f"the car doesn't rust, and only prayers, your own reminders and the journal still ping. Deadlines "
+                   f"that fall inside wait until the end of your first day back. **{left}** of "
+                   f"{daily.VACATION_DAYS_A_YEAR} days left for {today.year}; book at least a day ahead.")
+        cur = [v for v in daily.vacations(state) if not v.get("cancelled") and v["end"] >= today.isoformat()]
+        for v in cur:
+            s_, e_ = date.fromisoformat(v["start"]), date.fromisoformat(v["end"])
+            st.markdown(f"• {'**Now:** ' if s_ <= today else ''}{s_:%a %b} {s_.day} → {e_:%a %b} {e_.day} "
+                        f"({(e_ - s_).days + 1} days)")
+        if cur and st.button("🏁 I'm back / cancel the next one", key="vac_end"):
+            flash(daily.end_vacation_today(state, today))
+            save_state(state)
+            st.rerun()
+        with st.form("vac_book", border=False):
+            rng = st.date_input("Days off", value=(today + timedelta(days=1), today + timedelta(days=3)),
+                                min_value=today + timedelta(days=1))
+            if st.form_submit_button("🏖️ Book it"):
+                if not isinstance(rng, (list, tuple)) or len(rng) != 2:
+                    st.error("Pick the first and last day.")
+                else:
+                    ok, msg = daily.book_vacation(state, rng[0], rng[1], today)
+                    if ok:
+                        save_state(state)
+                        flash(msg)
+                        st.rerun()
+                    st.error(msg)
+
+
 def render_today(state: dict) -> None:
     n_ = now()
     gd_ = gtoday()  # 🌙 the day you're on
     stt = daily.status(state, n_)
     c = daily.cfg(state)
-    if stt["bailout"]:
+    if daily.on_vacation(state, gd_):
+        _lab = "🏖️ **On vacation**"
+    elif stt["bailout"]:
         _lab = "🪂 **Bailed out**"
     elif stt["rest"]:
         _lab = "🛌 **Pit stop day**"
@@ -11060,6 +11107,7 @@ with tab_set:
     tok = get_secret("NOTION_TOKEN")
 
     if sec == "Driver":
+        render_vacation(state)
         with st.container(border=True):
             st.markdown("#### Driver")
             with st.form("set_driver", border=False):

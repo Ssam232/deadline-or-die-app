@@ -214,7 +214,64 @@ def pit_stops_used(save: dict, d: date) -> int:
 
 def is_rest(save: dict, d: date) -> bool:
     e = peek_day(save, d)
-    return d.weekday() in cfg(save)["rest_days"] or bool(e.get("pit_stop")) or bool(e.get("bailout"))
+    return (d.weekday() in cfg(save)["rest_days"] or bool(e.get("pit_stop")) or bool(e.get("bailout"))
+            or on_vacation(save, d))
+
+
+# 🏖️ Vacation: whole days off, booked ahead from a yearly allowance. On those days everything stands still: no
+# qualifying, no zero days, dailies and commitments don't charge, streaks hold, the car doesn't rust, game pushes
+# stop (prayers and your own reminders still come), and deadlines that fall inside wait for your first day back.
+VACATION_DAYS_A_YEAR = 21
+VACATION_NOTICE_DAYS = 1  # book it at least the day before (no dodging today's mission)
+
+
+def vacations(save: dict) -> list[dict]:
+    return save.setdefault("vacations", [])
+
+
+def on_vacation(save: dict, d: date) -> bool:
+    return any(v["start"] <= d.isoformat() <= v["end"] and not v.get("cancelled") for v in save.get("vacations", []))
+
+
+def vacation_days_used(save: dict, year: int) -> int:
+    n = 0
+    for v in save.get("vacations", []):
+        if v.get("cancelled"):
+            continue
+        s, e = date.fromisoformat(v["start"]), date.fromisoformat(v["end"])
+        n += sum(1 for i in range((e - s).days + 1) if (s + timedelta(days=i)).year == year)
+    return n
+
+
+def book_vacation(save: dict, start: date, end: date, today: date) -> tuple[bool, str]:
+    if end < start:
+        return False, "The last day is before the first."
+    if start < today + timedelta(days=VACATION_NOTICE_DAYS):
+        return False, "Book it at least a day ahead: today still counts."
+    if any(on_vacation(save, start + timedelta(days=i)) for i in range((end - start).days + 1)):
+        return False, "That overlaps a vacation you've already booked."
+    need = (end - start).days + 1
+    left = VACATION_DAYS_A_YEAR - vacation_days_used(save, start.year)
+    if need > left:
+        return False, f"That's {need} days and you have {left} left for {start.year}."
+    vacations(save).append({"start": start.isoformat(), "end": end.isoformat(), "booked": today.isoformat()})
+    return True, f"🏖️ Booked: {start:%a %b} {start.day} to {end:%a %b} {end.day} ({need} day{'s' * (need != 1)})."
+
+
+def end_vacation_today(save: dict, today: date) -> str:
+    """Back early: the vacation stops after yesterday; unused days return to the allowance."""
+    for v in save.get("vacations", []):
+        if not v.get("cancelled") and v["start"] <= today.isoformat() <= v["end"]:
+            if v["start"] == today.isoformat():
+                v["cancelled"] = True
+            else:
+                v["end"] = (today - timedelta(days=1)).isoformat()
+            return "🏁 Welcome back: today counts again."
+    for v in save.get("vacations", []):  # one that hasn't started: cancel it
+        if not v.get("cancelled") and v["start"] > today.isoformat():
+            v["cancelled"] = True
+            return "Cancelled; those days are back in your allowance."
+    return ""
 
 
 def qualify_optional(d: date) -> bool:

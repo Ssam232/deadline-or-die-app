@@ -423,6 +423,9 @@ def plan(save: dict, now: datetime, prof: dict | None = None) -> list[dict]:
         out += _journal(save, d, now)
     out += _commitments(save, now)
     _quiet_while_working(save, now, out)
+    for a in out:  # 🏖️ on vacation only prayers, your own reminders, the journal and a running timer still ring
+        if a["wanted"] and a.get("k") not in ("pr", "rem", "timer", "journal") and daily.on_vacation(save, a["at"].date()):
+            a["wanted"] = False
     _budget(out)
     lo, hi = now + timedelta(seconds=MIN_LEAD), now + HORIZON
     return [a for a in out if lo <= a["at"] <= hi]

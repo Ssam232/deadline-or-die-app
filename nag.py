@@ -292,7 +292,7 @@ def escalate(save: dict, mem: dict, now: datetime, topic: str, app_url: str | No
     time on it in the last 3 hours, or a zero day at 9:30 PM. Each once. Off unless you've set an address in
     Settings. (The address and titles never reach the public log.)"""
     addr = (save.get("settings") or {}).get("escalate_email")
-    if not addr or not topic:
+    if not addr or not topic or daily.on_vacation(save, now.date()):  # 🏖️ no emails on vacation
         return
     sent_ = mem.setdefault("emailed", {})
     log = save.get("focus_log") or []

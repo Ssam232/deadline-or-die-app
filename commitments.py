@@ -262,6 +262,12 @@ def quota_pace(save: dict, c: dict, d: date) -> tuple[int, int]:
     return max(0, target - done), max(0, days_left)
 
 
+def _away(save: dict, d) -> bool:
+    """🏖️ On vacation that day (a booked range in save['vacations'])."""
+    iso = d.isoformat()
+    return any(v["start"] <= iso <= v["end"] and not v.get("cancelled") for v in save.get("vacations", []))
+
+
 def settle(save: dict, now: datetime, bank, lf: float) -> list[str]:
     """Close what's over: flakes for missed weekly / one-off slots, quota weeks that ended short.
     Looks back from the last settle (never before a commitment was created). Returns messages."""
@@ -276,7 +282,9 @@ def settle(save: dict, now: datetime, bank, lf: float) -> list[str]:
                 st_ = start_on(c, d, now.tzinfo)
                 if st_ and st_ >= made:
                     end = closes(save, c, st_)  # ✅ tick commitments stay open until your day ends
-                    if last < end <= now and not (rec(save, c["id"], d) or {}).get("status") and warming_up(c, d):
+                    if last < end <= now and not (rec(save, c["id"], d) or {}).get("status") and _away(save, d):
+                        _set(save, c["id"], d, status="cancelled", at=end.isoformat(), why="🏖️ vacation")
+                    elif last < end <= now and not (rec(save, c["id"], d) or {}).get("status") and warming_up(c, d):
                         _set(save, c["id"], d, status="warmup", at=end.isoformat())  # 🌱 doesn't count yet
                     elif last < end <= now and not (rec(save, c["id"], d) or {}).get("status"):
                         cost = round(STAKES[c["stakes"]]["flake"] * lf)
@@ -302,6 +310,8 @@ def settle(save: dict, now: datetime, bank, lf: float) -> list[str]:
                     done, target, _, _ = quota_week(save, c, s)
                     miss = max(0, target - done)
                     first_week = counts_from(c) > s  # 🌱 the week it was added in doesn't count
+                    away = sum(1 for i in range(7) if _away(save, s + timedelta(days=i)))  # 🏖️ fewer days, fewer visits
+                    miss = max(0, target - done - round(target * away / 7)) if away else miss
                     if miss and not first_week:
                         cost = round(STAKES[c["stakes"]]["flake"] * lf * 0.5 * miss)
                         c["streak"] = 0
