@@ -2930,7 +2930,7 @@ def _race_wait(rp: dict) -> None:
         st.session_state["sound"] = snd
         if party:
             st.session_state["celebrate"] = True
-        st.rerun()  # full app: coins in the cluster catch up, sound (and balloons) play
+        st.rerun()  # full app: coins in the cluster catch up, sound (and confetti) play
     kind, msg, *_ = rp["result"]
     getattr(st, kind)(msg)
     st.markdown(rp["why"])
@@ -7999,6 +7999,53 @@ P.addEventListener('click',function(ev){
 },true);
 })();</script>""" % (json.dumps(VIEW_KEYS), json.dumps(VIEW_IN_COLUMNS))
 
+# ── 🃏 3D tilt and 🎊 confetti (design elements). Both work on the page itself, mouse-only for the tilt, and both stand
+# down when the system asks for less motion. One pointer listener for the whole page; frames come from the page's clock.
+TILT_JS = """<script>(function(){
+let P;try{P=parent.document;}catch(e){return;}
+const W=parent;if(W.__dodTilt)return;W.__dodTilt=1;
+if(!W.matchMedia('(hover:hover) and (pointer:fine)').matches)return;
+const calm=W.matchMedia('(prefers-reduced-motion:reduce)');
+let cur=null,busy=0,ev=null;
+const drop=()=>{if(cur){cur.style.transform='';cur=null;}};
+P.addEventListener('pointermove',function(e){
+  if(e.pointerType!=='mouse'||calm.matches)return;
+  ev=e;if(busy)return;busy=1;
+  W.requestAnimationFrame(function(){busy=0;
+    const el=ev.target&&ev.target.closest?ev.target.closest('.dod-sr:not(.locked),.dod-car'):null;
+    if(el!==cur)drop();if(!el)return;cur=el;
+    const r=el.getBoundingClientRect(),x=(ev.clientX-r.left)/r.width-.5,y=(ev.clientY-r.top)/r.height-.5;
+    el.style.transform='perspective(800px) rotateX('+(-y*6).toFixed(2)+'deg) rotateY('+(x*6).toFixed(2)+'deg)';});
+},{passive:true});
+P.documentElement.addEventListener('pointerleave',drop);
+})();</script>"""
+
+
+def confetti_html(nonce: str) -> str:
+    """One burst from the top of the page in the kit's accent, gone in about a second. `nonce` makes each win its own."""
+    return """<script>/* %s */(function(){
+let P;try{P=parent.document;}catch(e){return;}
+const W=parent;if(W.matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+const c=P.createElement('canvas'),d=Math.min(2,W.devicePixelRatio||1),w=W.innerWidth,h=W.innerHeight,g=c.getContext('2d');if(!g)return;
+c.width=w*d;c.height=h*d;c.setAttribute('aria-hidden','true');
+c.style.cssText='position:fixed;inset:0;width:100%%;height:100%%;pointer-events:none;z-index:1000200';
+P.body.appendChild(c);g.scale(d,d);
+// even if this frame is replaced by a rerun mid-burst, the canvas fades out and never sits on the app
+c.animate([{opacity:1},{opacity:1,offset:.6},{opacity:0}],{duration:1500,fill:'forwards'});
+const y=(W.getComputedStyle(P.documentElement).getPropertyValue('--y')||'').trim()||'#f5c518';
+const K=[y,y,'#2ec4b6','#ece8df','#e10600'],B=[];
+for(let i=0;i<110;i++){const a=-Math.PI/2+(Math.random()-.5)*2.5,v=300+Math.random()*460;
+  B.push({x:w/2,y:h*.34,vx:Math.cos(a)*v,vy:Math.sin(a)*v,r:Math.random()*6,s:(Math.random()-.5)*14,w:5+Math.random()*6,h:3+Math.random()*4,c:K[i%%K.length]});}
+const t0=W.performance.now();let last=t0;
+W.requestAnimationFrame(function tick(now){
+  const dt=Math.min(.04,Math.max(0,(now-last)/1000));last=now;if(now-t0>1500){c.remove();return;}
+  g.clearRect(0,0,w,h);
+  for(const p of B){p.vy+=900*dt;p.vx*=.985;p.x+=p.vx*dt;p.y+=p.vy*dt;p.r+=p.s*dt;
+    g.save();g.translate(p.x,p.y);g.rotate(p.r);g.fillStyle=p.c;g.fillRect(-p.w/2,-p.h/2,p.w,p.h);g.restore();}
+  W.requestAnimationFrame(tick);});
+})();</script>""" % nonce
+
+
 CSS = """<style>
 :root{--y:#f5c518;--y-rgb:245,197,24;--r:#e10600;--t:#2ec4b6;--panel:#1b1f27;--line:#2c313c;--muted:#8b909c}
 .block-container{max-width:1280px;padding-top:2.6rem}
@@ -8574,6 +8621,35 @@ h1,h2,h3,h4,.dod-next .t,[data-testid="stExpander"] summary p{text-wrap:balance}
   .dod-cell.carcell{overflow:hidden!important}
   .dod-mini-car{top:auto!important;bottom:2px!important;right:2px!important;width:62%!important;opacity:.32!important}
 }
+/* ── design elements (list: Samad's "Design Elements" doc). Transform, opacity and small blurs only; the
+   reduced-motion rule above already switches all of it off ── */
+@keyframes dodDraw{from{stroke-dashoffset:14}to{stroke-dashoffset:0}}
+@keyframes dodShake{0%,100%{transform:none}20%{transform:translateX(-6px)}40%{transform:translateX(5px)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
+@keyframes dodSheen{from{background-position:100% 0}to{background-position:-60% 0}}
+@keyframes dodMenu{from{opacity:0;transform:scale(.97,.9)}to{opacity:1;transform:none}}
+@keyframes dodTick{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+/* checkbox check: the tick draws itself */
+[data-testid="stCheckbox"][data-selected="true"] label svg polyline{stroke-dasharray:14;animation:dodDraw .22s ease-out .04s both}
+/* avatar group hover: the face under the mouse lifts, the ones after it make room */
+@media (hover:hover){
+  .dod-crewbar .faces .f:hover{transform:translateY(-3px) scale(1.14);z-index:3}
+  .dod-crewbar .faces .f:hover ~ .f{transform:translateX(5px)}
+}
+/* shimmer text while something is being worked out */
+[data-testid="stSpinner"] p{background:linear-gradient(100deg,var(--muted) 35%,#ece8df 50%,var(--muted) 65%) 100% 0/250% 100%;
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:dodSheen 1.6s linear infinite}
+/* dropdown menu morph: the panel's content grows from its top edge (the positioned wrapper is left alone) */
+[data-testid="stPopoverBody"]>div,[data-testid="stSelectboxVirtualDropdown"]>*{transform-origin:50% 0;
+  animation:dodMenu .16s cubic-bezier(.2,.8,.2,1) both}
+/* error state shake: only messages about what you just did */
+[class*="st-key-oops_"]{animation:dodShake .36s ease both}
+/* success check: mission complete gets a tick that draws itself */
+.dod-next.done .k::before{content:"";display:inline-block;width:1em;height:1em;margin-right:6px;vertical-align:-.14em;background:var(--t);
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1.8 6.4l2.9 2.8 5.5-6.2' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1.8 6.4l2.9 2.8 5.5-6.2' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;
+  animation:dodTick .3s ease-out .2s both}
+/* 3D tilt (TILT_JS): cars lean toward the mouse, then settle */
+.dod-sr,.dod-car{transition:transform .16s ease-out}
 </style>"""
 
 
@@ -9027,7 +9103,7 @@ _COLD = time.time() - _server_started() < 90 and st.session_state.setdefault("_c
 st.markdown(CSS, unsafe_allow_html=True)
 with st.container(key="audio_session"):  # iOS: app sounds mix with your music instead of pausing it
     st.iframe("<script>try{for(const w of [window,parent])if(w.navigator.audioSession)"
-              "w.navigator.audioSession.type='ambient';}catch(e){}</script>" + TRANSITIONS_JS + PASTE_PROOF_JS, height=1)
+              "w.navigator.audioSession.type='ambient';}catch(e){}</script>" + TRANSITIONS_JS + PASTE_PROOF_JS + TILT_JS, height=1)
 if get_secret("NTFY_TOPIC") and not os.getenv("NTFY_TOPIC"):
     os.environ["NTFY_TOPIC"] = get_secret("NTFY_TOPIC")  # same secret seed as the nagger for surprise events
 
@@ -9251,10 +9327,13 @@ for kind, m in _fl:
     elif kind == "success":  # the big win card: has its moment, then clears itself
         with st.container(key=f"win_{abs(hash(m)) % 10**8}"):
             st.success(m)
+    elif kind == "error":  # what you just tried didn't go through: it shakes once
+        with st.container(key=f"oops_{abs(hash(m)) % 10**8}"):
+            st.error(m)
     else:
         getattr(st, kind)(m)
 if st.session_state.pop("celebrate", False):
-    st.balloons()
+    st.iframe(confetti_html(f"{now():%H%M%S%f}"), height=1)  # 🎊 one burst (was st.balloons)
 _lk = LK.status(state, now())
 if _lk["locked"]:
     with st.container(border=True):
