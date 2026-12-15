@@ -1929,6 +1929,21 @@ def holiday_from_today_once(state: dict) -> None:
     save_state(state)
 
 
+def pause_ymca_once(state: dict) -> None:
+    """⏸️ One-off (Dec 15, 2026): YMCA coaching is done for the year, so it's paused through Jan 4, 2027."""
+    if state.get("ymca_pause_2026"):
+        return
+    state["ymca_pause_2026"] = True
+    names = []
+    for c in CM.items(state):
+        if re.search(r"ymca", c.get("name", ""), re.I) and not c.get("paused_until"):
+            c["paused_until"] = "2027-01-04"
+            names.append(c["name"])
+    save_state(state)
+    if names:
+        flash(f"⏸️ Paused for the holidays through Mon Jan 4: {', '.join(names)}. Change it under Commitments.", "success")
+
+
 def reverse_invitational_once(state: dict) -> None:
     """↩️ One-off (asked for on Dec 7, 2026): undo the last Invitational, run before the race fixes went in. Entry and
     running costs back (less any prize), the car's wear back, the result and any trophy struck, and this week's
@@ -5249,6 +5264,24 @@ def render_commitments_manage(state: dict) -> None:
                 c["active"] = False
                 save_state(state)
                 flash(f"Removed {c['name']}. Its history stays in your stats.")
+                st.rerun(scope="app")
+            pz = c.get("paused_until")
+            p1, p2 = st.columns([3, 1], vertical_alignment="bottom")
+            until = p1.date_input("⏸️ Pause through (a season break: no sessions, no flakes, streak kept)",
+                                  value=date.fromisoformat(pz) if pz else None, min_value=gtoday(),
+                                  key=f"cmpz_{c['id']}")
+            if (until.isoformat() if until else None) != pz:
+                if until:
+                    c["paused_until"] = until.isoformat()
+                else:
+                    c.pop("paused_until", None)
+                save_state(state)
+                flash(f"⏸️ {c['name']} paused through {until:%a %b} {until.day}." if until else f"▶️ {c['name']} is back on.")
+                st.rerun(scope="app")
+            if pz and p2.button("▶️ Resume", key=f"cmres_{c['id']}", use_container_width=True):
+                c.pop("paused_until", None)
+                save_state(state)
+                flash(f"▶️ {c['name']} is back on.")
                 st.rerun(scope="app")
 
 
@@ -9292,6 +9325,7 @@ fix_tkd_attendance_once(state)
 fix_spark_once(state)
 fix_spark_tkd_2_once(state)
 holiday_from_today_once(state)
+pause_ymca_once(state)
 retire_stale_timer(state)
 if not state.get("paint_refund_v1"):  # 🎨 paints became cheaper accents: give back the difference on ones you bought
     _old_paint = {"apex": 300, "mugen": 500, "nsx": 700, "ctr": 1000, "valencia": 1400, "longbeach": 1800, "sonic": 2400}

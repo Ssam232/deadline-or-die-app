@@ -92,8 +92,15 @@ def _set(save: dict, cid: str, d: date, **kw) -> dict:
     return r
 
 
+def paused(c: dict, d: date) -> bool:
+    """⏸️ Paused through c['paused_until'] (a season break): no sessions, no flakes, no quota, streak kept."""
+    return bool(c.get("paused_until")) and d.isoformat() <= c["paused_until"]
+
+
 def start_on(c: dict, d: date, tz) -> datetime | None:
-    """When a weekly / one-off commitment starts on day d (None if it doesn't happen that day)."""
+    """When a weekly / one-off commitment starts on day d (None if it doesn't happen that day, or it's ⏸️ paused)."""
+    if paused(c, d):
+        return None
     if c["kind"] == "weekly" and d.weekday() not in c["days"]:
         return None
     if c["kind"] == "oneoff" and c.get("date") != d.isoformat():
@@ -310,7 +317,8 @@ def settle(save: dict, now: datetime, bank, lf: float) -> list[str]:
                     done, target, _, _ = quota_week(save, c, s)
                     miss = max(0, target - done)
                     first_week = counts_from(c) > s  # 🌱 the week it was added in doesn't count
-                    away = sum(1 for i in range(7) if _away(save, s + timedelta(days=i)))  # 🏖️ fewer days, fewer visits
+                    away = sum(1 for i in range(7) if _away(save, s + timedelta(days=i))
+                               or paused(c, s + timedelta(days=i)))  # 🏖️/⏸️ fewer days, fewer visits
                     miss = max(0, target - done - round(target * away / 7)) if away else miss
                     if miss and not first_week:
                         cost = round(STAKES[c["stakes"]]["flake"] * lf * 0.5 * miss)
