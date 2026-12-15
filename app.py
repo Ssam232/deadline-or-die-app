@@ -1913,6 +1913,22 @@ def fix_spark_tkd_2_once(state: dict) -> None:
         flash("↩️ " + " · ".join(got) + ".", "success")
 
 
+def holiday_from_today_once(state: dict) -> None:
+    """↩️ One-off (Dec 15, 2026): the holiday booked this morning was meant to start today. If one booked on Dec 15
+    starts Dec 16 and today's qualifying hasn't settled, it starts today instead."""
+    if state.get("holiday_fix_2026_12_15"):
+        return
+    state["holiday_fix_2026_12_15"] = True
+    td = gtoday()
+    for v in state.get("vacations", []):
+        if (v.get("kind") == "holiday" and not v.get("cancelled") and v.get("booked") == "2026-12-15"
+                and v["start"] == "2026-12-16" and td.isoformat() == "2026-12-15"
+                and not daily.qualified(state, td) and not daily.peek_day(state, td).get("q_missed")):
+            v["start"] = td.isoformat()
+            flash("🎄 Your holiday starts today: qualifying is optional from now on.", "success")
+    save_state(state)
+
+
 def reverse_invitational_once(state: dict) -> None:
     """↩️ One-off (asked for on Dec 7, 2026): undo the last Invitational, run before the race fixes went in. Entry and
     running costs back (less any prize), the car's wear back, the result and any trophy struck, and this week's
@@ -4502,8 +4518,8 @@ def render_vacation(state: dict) -> None:
                    f"commitments and deadlines run as usual. Doesn't use the allowance.  \n**🏖️ Vacation**: everything "
                    f"stands still (no qualifying, no zero days, dailies and commitments don't charge, streaks hold, no "
                    f"rust, only prayers, your reminders and the journal ping; deadlines inside wait for your first day "
-                   f"back). **{left}** of {daily.VACATION_DAYS_A_YEAR} vacation days left for {today.year}. Book either "
-                   f"at least a day ahead.")
+                   f"back). **{left}** of {daily.VACATION_DAYS_A_YEAR} vacation days left for {today.year}. A holiday can "
+                   f"start today if qualifying hasn't closed; a vacation needs a day's notice.")
         cur = [v for v in daily.vacations(state) if not v.get("cancelled") and v["end"] >= today.isoformat()]
         for v in cur:
             s_, e_ = date.fromisoformat(v["start"]), date.fromisoformat(v["end"])
@@ -4516,7 +4532,7 @@ def render_vacation(state: dict) -> None:
         with st.form("vac_book", border=False):
             kind_ = st.segmented_control("Kind", ["🎄 Holiday", "🏖️ Vacation"], default="🎄 Holiday", key="vac_kind")
             rng = st.date_input("Days off", value=(today + timedelta(days=1), today + timedelta(days=3)),
-                                min_value=today + timedelta(days=1))
+                                min_value=today)  # a 🎄 holiday can start today (before qualifying closes)
             if st.form_submit_button("Book it"):
                 if not isinstance(rng, (list, tuple)) or len(rng) != 2:
                     st.error("Pick the first and last day.")
@@ -9275,6 +9291,7 @@ reverse_invitational_once(state)
 fix_tkd_attendance_once(state)
 fix_spark_once(state)
 fix_spark_tkd_2_once(state)
+holiday_from_today_once(state)
 retire_stale_timer(state)
 if not state.get("paint_refund_v1"):  # 🎨 paints became cheaper accents: give back the difference on ones you bought
     _old_paint = {"apex": 300, "mugen": 500, "nsx": 700, "ctr": 1000, "valencia": 1400, "longbeach": 1800, "sonic": 2400}

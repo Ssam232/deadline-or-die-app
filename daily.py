@@ -255,8 +255,10 @@ def vacation_days_used(save: dict, year: int) -> int:
 def book_vacation(save: dict, start: date, end: date, today: date, kind: str = "vacation") -> tuple[bool, str]:
     if end < start:
         return False, "The last day is before the first."
-    if start < today + timedelta(days=VACATION_NOTICE_DAYS):
-        return False, "Book it at least a day ahead: today still counts."
+    if start < today or (kind == "vacation" and start < today + timedelta(days=VACATION_NOTICE_DAYS)):
+        return False, "Book a vacation at least a day ahead: today still counts."
+    if kind == "holiday" and start == today and (qualified(save, today) or peek_day(save, today).get("q_missed")):
+        return False, "Today's qualifying is already settled, so a holiday can start tomorrow."
     if any(on_vacation(save, start + timedelta(days=i)) or on_holiday(save, start + timedelta(days=i))
            for i in range((end - start).days + 1)):
         return False, "That overlaps days off you've already booked."

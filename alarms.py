@@ -253,7 +253,8 @@ def _day(save: dict, d: date, now: datetime) -> list[dict]:
                 (14, 30, "🚦 Still time for a weekend mission", f"Lock in something small and the +{c['qualify_fuel']} "
                                                                 "fuel is yours. Skip it and nothing happens.")):
             out.append(_alarm(("qw", d, hh), datetime.combine(d, datetime.min.time(), now.tzinfo).replace(hour=hh, minute=mm),
-                              title, msg, 3, ["vertical_traffic_light"], not rest and not daily.qualified(save, d)))
+                              title, msg, 3, ["vertical_traffic_light"],
+                              not rest and not daily.qualified(save, d) and not daily.on_holiday(save, d)))  # 🎄 quiet
     zero = (not rest and d.weekday() not in daily.WEEKEND and not daily.finished_on(save, d)
             and not daily.slice_worked(save, d) and not C.attended_on(save, d))  # weekends optional; slices/showing up count
     for stage, (hh, mm, prio) in enumerate(((18, 0, 3), (20, 0, 4), (21, 30, 5))):
