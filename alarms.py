@@ -233,7 +233,7 @@ def _day(save: dict, d: date, now: datetime) -> list[dict]:
     for mins, prio in ((60, 3), (30, 4), (10, 5)):
         title, msg = V.qualify(mins, _hm(qd), c["qualify_fuel"], c["qualify_penalty"], d.isoformat())
         out.append(_alarm(("q", d, mins), qd - timedelta(minutes=mins), title, msg, prio, ["vertical_traffic_light"],
-                          not rest and not daily.qualified(save, d) and not daily.qualify_optional(d)))
+                          not rest and not daily.qualified(save, d) and not daily.qualify_optional(d, save)))
     # 🗺️ booked roadmap time already qualifies you; still nudge to add the rest of the day (cancelled once you do)
     bk = daily.booked(save, d)
     extra = [t for t in daily.mission(save, d) if not t.get("block")]
@@ -246,7 +246,7 @@ def _day(save: dict, d: date, now: datetime) -> list[dict]:
                                                 "today's mission (emails, errands, the small stuff).")):
             out.append(_alarm(("qb", d, mins), qd - timedelta(minutes=mins), title, msg, 3, ["vertical_traffic_light"],
                               not rest and not extra))
-    if daily.qualify_optional(d):  # weekends: no countdown, just two friendly offers (cancelled once you lock in)
+    if daily.qualify_optional(d, save):  # weekends: no countdown, just two friendly offers (cancelled once you lock in)
         for hh, mm, title, msg in (
                 (11, 30, "🚦 Weekend mission?", f"Optional today: lock in 1–3 things any time for +{c['qualify_fuel']} fuel. "
                                                 "No deadline, no penalty."),

@@ -531,7 +531,7 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
             if stt["rest"]:
                 body += ("\n\n🪂 Bailed out today. Rest, reset." if stt.get("bailout") else "\n\n🛌 Pit stop day. Rest.")
             elif not stt["qualified"] and stt["optional"]:
-                body += "\n\n🚦 Weekend: qualifying is optional. Lock in any time today for +15 fuel."
+                body += ("\n\n🎄 Holiday" if daily.on_holiday(save, today) else "\n\n🚦 Weekend") + ": qualifying is optional. Lock in any time today for +15 fuel."
             elif not stt["qualified"]:
                 body += f"\n\n🚦 Qualifying closes {stt['deadline']:%I:%M %p} — lock in today's mission."
             body += f"\n📅 Day streak: {stt['day_streak']}"

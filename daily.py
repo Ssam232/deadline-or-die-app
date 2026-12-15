@@ -230,32 +230,43 @@ def vacations(save: dict) -> list[dict]:
 
 
 def on_vacation(save: dict, d: date) -> bool:
-    return any(v["start"] <= d.isoformat() <= v["end"] and not v.get("cancelled") for v in save.get("vacations", []))
+    """🏖️ A full vacation day: everything stands still."""
+    return any(v["start"] <= d.isoformat() <= v["end"] and not v.get("cancelled") and v.get("kind", "vacation") == "vacation"
+               for v in save.get("vacations", []))
+
+
+def on_holiday(save: dict, d: date) -> bool:
+    """🎄 A holiday day: qualifying is optional (like a weekend); dailies, commitments and deadlines run as usual."""
+    return any(v["start"] <= d.isoformat() <= v["end"] and not v.get("cancelled") and v.get("kind") == "holiday"
+               for v in save.get("vacations", []))
 
 
 def vacation_days_used(save: dict, year: int) -> int:
+    """Full vacation days booked in `year` (🎄 holiday days don't use the allowance)."""
     n = 0
     for v in save.get("vacations", []):
-        if v.get("cancelled"):
+        if v.get("cancelled") or v.get("kind") == "holiday":
             continue
         s, e = date.fromisoformat(v["start"]), date.fromisoformat(v["end"])
         n += sum(1 for i in range((e - s).days + 1) if (s + timedelta(days=i)).year == year)
     return n
 
 
-def book_vacation(save: dict, start: date, end: date, today: date) -> tuple[bool, str]:
+def book_vacation(save: dict, start: date, end: date, today: date, kind: str = "vacation") -> tuple[bool, str]:
     if end < start:
         return False, "The last day is before the first."
     if start < today + timedelta(days=VACATION_NOTICE_DAYS):
         return False, "Book it at least a day ahead: today still counts."
-    if any(on_vacation(save, start + timedelta(days=i)) for i in range((end - start).days + 1)):
-        return False, "That overlaps a vacation you've already booked."
+    if any(on_vacation(save, start + timedelta(days=i)) or on_holiday(save, start + timedelta(days=i))
+           for i in range((end - start).days + 1)):
+        return False, "That overlaps days off you've already booked."
     need = (end - start).days + 1
     left = VACATION_DAYS_A_YEAR - vacation_days_used(save, start.year)
-    if need > left:
+    if kind == "vacation" and need > left:
         return False, f"That's {need} days and you have {left} left for {start.year}."
-    vacations(save).append({"start": start.isoformat(), "end": end.isoformat(), "booked": today.isoformat()})
-    return True, f"🏖️ Booked: {start:%a %b} {start.day} to {end:%a %b} {end.day} ({need} day{'s' * (need != 1)})."
+    vacations(save).append({"start": start.isoformat(), "end": end.isoformat(), "booked": today.isoformat(), "kind": kind})
+    icon = "🎄 Holiday" if kind == "holiday" else "🏖️ Vacation"
+    return True, f"{icon} booked: {start:%a %b} {start.day} to {end:%a %b} {end.day} ({need} day{'s' * (need != 1)})."
 
 
 def end_vacation_today(save: dict, today: date) -> str:
@@ -274,9 +285,9 @@ def end_vacation_today(save: dict, today: date) -> str:
     return ""
 
 
-def qualify_optional(d: date) -> bool:
-    """Weekends: sleep in. Locking in still pays fuel; not locking in costs nothing."""
-    return d.weekday() in WEEKEND
+def qualify_optional(d: date, save: dict | None = None) -> bool:
+    """Weekends (and 🎄 holiday days): sleep in. Locking in still pays fuel; not locking in costs nothing."""
+    return d.weekday() in WEEKEND or bool(save and on_holiday(save, d))
 
 
 def bailouts_used(save: dict, d: date) -> int:
@@ -341,11 +352,11 @@ def status(save: dict, now: datetime) -> dict:
     return {
         "rest": is_rest(save, today),
         "bailout": e.get("bailout"),
-        "optional": qualify_optional(today),
+        "optional": qualify_optional(today, save),
         "bailouts_left": bailouts_left(save, today),
         "qualified": qualified(save, today),
         "booked": booked(save, today),
-        "missed": bool(e.get("q_missed")) or (not qualified(save, today) and not qualify_optional(today)
+        "missed": bool(e.get("q_missed")) or (not qualified(save, today) and not qualify_optional(today, save)
                                                and now >= qualify_deadline(save, today, now.tzinfo)),
         "deadline": qualify_deadline(save, today, now.tzinfo),
         "start_at": e.get("start_at"),
@@ -416,7 +427,7 @@ def settle(save: dict, now: datetime, bank, make_safety_car) -> list[str]:
                     "one small mission today.")
 
     e = day(save, today)
-    if (not is_rest(save, today) and not qualify_optional(today) and not qualified(save, today) and not e.get("q_missed")
+    if (not is_rest(save, today) and not qualify_optional(today, save) and not qualified(save, today) and not e.get("q_missed")
             and now >= qualify_deadline(save, today, now.tzinfo)):
         e["q_missed"] = True
         bank(save, -c["qualify_penalty"], "🚦 Missed qualifying")

@@ -4496,29 +4496,33 @@ def render_vacation(state: dict) -> None:
     """🏖️ Book days off from the yearly allowance (at least a day ahead), see what's coming, end one early."""
     today = gtoday()
     with st.container(border=True, key="vacation"):
-        st.markdown("#### 🏖️ Vacation")
+        st.markdown("#### 🏖️ Days off")
         left = daily.VACATION_DAYS_A_YEAR - daily.vacation_days_used(state, today.year)
-        st.caption(f"Whole days off: no qualifying, no zero days, dailies and commitments don't charge, streaks hold, "
-                   f"the car doesn't rust, and only prayers, your own reminders and the journal still ping. Deadlines "
-                   f"that fall inside wait until the end of your first day back. **{left}** of "
-                   f"{daily.VACATION_DAYS_A_YEAR} days left for {today.year}; book at least a day ahead.")
+        st.caption(f"**🎄 Holiday**: qualifying is optional, like a weekend (locking in still pays fuel); dailies, "
+                   f"commitments and deadlines run as usual. Doesn't use the allowance.  \n**🏖️ Vacation**: everything "
+                   f"stands still (no qualifying, no zero days, dailies and commitments don't charge, streaks hold, no "
+                   f"rust, only prayers, your reminders and the journal ping; deadlines inside wait for your first day "
+                   f"back). **{left}** of {daily.VACATION_DAYS_A_YEAR} vacation days left for {today.year}. Book either "
+                   f"at least a day ahead.")
         cur = [v for v in daily.vacations(state) if not v.get("cancelled") and v["end"] >= today.isoformat()]
         for v in cur:
             s_, e_ = date.fromisoformat(v["start"]), date.fromisoformat(v["end"])
-            st.markdown(f"• {'**Now:** ' if s_ <= today else ''}{s_:%a %b} {s_.day} → {e_:%a %b} {e_.day} "
-                        f"({(e_ - s_).days + 1} days)")
+            st.markdown(f"• {'🎄' if v.get('kind') == 'holiday' else '🏖️'} {'**Now:** ' if s_ <= today else ''}"
+                        f"{s_:%a %b} {s_.day} → {e_:%a %b} {e_.day} ({(e_ - s_).days + 1} days)")
         if cur and st.button("🏁 I'm back / cancel the next one", key="vac_end"):
             flash(daily.end_vacation_today(state, today))
             save_state(state)
             st.rerun()
         with st.form("vac_book", border=False):
+            kind_ = st.segmented_control("Kind", ["🎄 Holiday", "🏖️ Vacation"], default="🎄 Holiday", key="vac_kind")
             rng = st.date_input("Days off", value=(today + timedelta(days=1), today + timedelta(days=3)),
                                 min_value=today + timedelta(days=1))
-            if st.form_submit_button("🏖️ Book it"):
+            if st.form_submit_button("Book it"):
                 if not isinstance(rng, (list, tuple)) or len(rng) != 2:
                     st.error("Pick the first and last day.")
                 else:
-                    ok, msg = daily.book_vacation(state, rng[0], rng[1], today)
+                    ok, msg = daily.book_vacation(state, rng[0], rng[1], today,
+                                                  "vacation" if kind_ == "🏖️ Vacation" else "holiday")
                     if ok:
                         save_state(state)
                         flash(msg)
@@ -4533,6 +4537,8 @@ def render_today(state: dict) -> None:
     c = daily.cfg(state)
     if daily.on_vacation(state, gd_):
         _lab = "🏖️ **On vacation**"
+    elif daily.on_holiday(state, gd_) and not stt["qualified"]:
+        _lab = "🎄 **Holiday** :gray[qualifying optional]"
     elif stt["bailout"]:
         _lab = "🪂 **Bailed out**"
     elif stt["rest"]:
