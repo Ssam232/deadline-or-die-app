@@ -425,8 +425,13 @@ def plan(save: dict, now: datetime, prof: dict | None = None) -> list[dict]:
     out += _commitments(save, now)
     _quiet_while_working(save, now, out)
     for a in out:  # 🏖️ on vacation only prayers, your own reminders, the journal and a running timer still ring
-        if a["wanted"] and a.get("k") not in ("pr", "rem", "timer", "journal") and daily.on_vacation(save, a["at"].date()):
+        if not a["wanted"]:
+            continue
+        d_ = daily.gday(save, a["at"])
+        if a.get("k") not in ("pr", "rem", "timer", "journal") and daily.on_vacation(save, d_):
             a["wanted"] = False
+        elif a.get("k") in ("z", "nudge", "ch", "qw", "q", "qb") and daily.on_holiday(save, d_):
+            a["wanted"] = False  # 🎄 holiday: no qualifying, no zero-day ladder, no nudges or challenges
     _budget(out)
     lo, hi = now + timedelta(seconds=MIN_LEAD), now + HORIZON
     return [a for a in out if lo <= a["at"] <= hi]

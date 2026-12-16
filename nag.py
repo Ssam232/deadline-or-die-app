@@ -175,7 +175,7 @@ def daily_nags(save: dict, mem: dict, now: datetime, quiet: bool) -> list[tuple]
             out.append((title, f"{' · '.join(lines)}\n−{stake} coins if they're not logged by 3 AM.", prio, ["repeat"]))
             break
     if not stt["done_today"] and not daily.slice_worked(save, gd) and not C.attended_on(save, gd) \
-            and not quiet:
+            and not quiet and not daily.on_holiday(save, gd) and gd.weekday() not in daily.WEEKEND:
         hour = now.hour + now.minute / 60
         ladder = [("z18", 18, 4, "⚠️ Zero finishes today",
                    f"6 PM and nothing done. Midnight = −{c['zero_day_penalty']} coins and your "
@@ -323,7 +323,7 @@ def escalate(save: dict, mem: dict, now: datetime, topic: str, app_url: str | No
     d = now.date()
     zkey = f"z:{d.isoformat()}"
     if (save.get("tasks") is not None and now.hour * 60 + now.minute >= 21 * 60 + 30 and zkey not in sent_
-            and not daily.is_rest(save, d) and d.weekday() not in daily.WEEKEND and not daily.finished_on(save, d)
+            and not daily.is_rest(save, d) and d.weekday() not in daily.WEEKEND and not daily.on_holiday(save, d) and not daily.finished_on(save, d)
             and not daily.slice_worked(save, d) and not C.attended_on(save, d)):
         sent_[zkey] = now.isoformat()
         pen = daily.cfg(save)["zero_day_penalty"]
@@ -410,7 +410,11 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
     ctx = {"name": save.get("settings", {}).get("player_name") or "driver", "streak": save.get("streak", 0)}
     quiet, today, sent = in_quiet(now.hour), now.date().isoformat(), []
 
+    away_ = bool(save) and daily.on_vacation(save, daily.gday(save, now))
+
     def send(title, msg, prio, tags):
+        if away_ and "🕌" not in title:  # 🏖️ on vacation the nagger only speaks for prayers
+            return
         to = "dailies" if "🔁" in title or "🕌" in title else "timer" if "⏱️" in title else "mission"
         push(topic, title, msg, prio, tags,
              click=f"{app_url}{'&' if '?' in app_url else '?'}to={to}" if app_url else app_url)  # lands on that section

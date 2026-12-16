@@ -121,7 +121,7 @@ Self-entered habits that must happen every day: 💧 water ×8, 🕌 prayers ×5
 
 **⏸️ Pause a commitment** (open it under Commitments → "Pause through"): for a season break. Until that date there are no sessions, no flakes, no quota and no pushes for it, and its streak is kept; ▶️ Resume brings it back early.
 
-**🎄 Holiday days** (Settings → Driver → Days off): qualifying is optional like a weekend (locking in still pays fuel), while dailies, commitments and deadlines run as usual. They don't use the vacation allowance.
+**🎄 Holiday days** (Settings → Driver → Days off): treated like a weekend (qualifying optional, an empty day costs nothing, no qualifying, zero-day, nudge or challenge pushes), while dailies, commitments and deadlines run as usual. They don't use the vacation allowance.
 
 **🏖️ Vacation mode** (same place). Book whole days off from a yearly allowance of 21, at least a day ahead. On those days nothing is scored: no qualifying or safety car, no zero days, dailies and commitments don't charge (commitments show as cancelled with notice, and weekly quotas shrink by the days you're away), streaks hold, the car doesn't rust, and only prayers, your own reminders, the journal and a running timer still ping (no last-resort emails either). Tasks whose deadline falls inside the vacation don't fail: they're due at the end of your first day back. "I'm back" ends one early and returns the unused days.
 

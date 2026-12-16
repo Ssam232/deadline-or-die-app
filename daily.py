@@ -403,7 +403,7 @@ def settle(save: dict, now: datetime, bank, make_safety_car) -> list[str]:
                 if SH.earn_shield(save):
                     msgs.append(f"🛡️ {save['day_streak']}-day streak → you earned a **streak shield** "
                                 f"({save['shields']}/{SH.SHIELD_MAX}). It saves the streak from one zero day.")
-            elif d.weekday() in WEEKEND:  # weekends are optional: an empty one costs nothing, the streak holds
+            elif d.weekday() in WEEKEND or on_holiday(save, d):  # weekends and 🎄 holidays: an empty one costs nothing
                 e["settled"] = "weekend"
             elif charged >= MAX_CHARGED_ZERO_DAYS:
                 e["settled"] = "forgiven"
