@@ -2742,11 +2742,6 @@ def task_form(state: dict, key: str, goal_id: str | None = None) -> None:
     start_dt = start_picker(f"{key}_s{fk}", default=None, label="I'll start in (optional)")
     with st.form(key, clear_on_submit=True, border=False):
         mins = st.select_slider("Honest time it'll take", V.MINUTES, value=60, format_func=min_label, key=f"{key}_min")
-        cp, cd = st.columns(2)
-        prio_ = cp.pills("Priority", list(RK.PRIO), format_func=RK.PRIO.get, key=f"{key}_prio{fk}",
-                         help=" · ".join(f"{RK.PRIO[o]}: {RK.PRIO_HELP[o]}" for o in RK.PRIO))
-        diff_ = cd.pills("Difficulty", list(RK.DIFF), format_func=RK.DIFF.get, key=f"{key}_diff{fk}",
-                         help=" · ".join(f"{RK.DIFF[o]}: {RK.DIFF_HELP[o]}" for o in RK.DIFF))
         gid = goal_id
         with st.expander("More: details, goal, type, consequence"):
             details = st.text_area("Details / what counts as done", height=70)
@@ -2768,10 +2763,6 @@ def task_form(state: dict, key: str, goal_id: str | None = None) -> None:
                 t = make_task(title, details, dl, None, cons, gid, category=None if cat == "auto" else cat, minutes=mins)
                 if start_dt:
                     t.update(scheduled=start_dt.isoformat(), scheduled_time=True)
-                if prio_:
-                    t["prio"] = prio_
-                if diff_:
-                    t["diff"] = diff_
                 state["tasks"].append(t)
                 st.session_state[f"_{key}_n"] = fk + 1
                 save_state(state)
@@ -3779,8 +3770,8 @@ def _slice_picker(state: dict, today, picked: list, opts: dict, fk, where=None) 
     day. Drawn in `where` (the top of the form). Returns the queued blocks as [(task, minutes, next step)]."""
     taken = {opts[k][1]["id"] for k in picked if k[:2] in ("t:", "g:")}
     have = {sl["tid"]: sl["min"] for sl in daily.slices(state, today)}
-    cands = [t for t in sorted(state["tasks"], key=lambda t: t["deadline"]) if t["status"] == "open"
-             and t["id"] not in taken and not t["title"].startswith("🚨")][:40]
+    cands = RK.rank([t for t in state["tasks"] if t["status"] == "open" and t["id"] not in taken
+                     and not t["title"].startswith("🚨")], "prio", now())[:40]  # what matters most first (rank.py)
     taken_d = {opts[k][1]["id"] for k in picked if k.startswith("d:")}
     cands += [{"id": f"todo:{d_['id']}", "title": d_["title"], "_todo": d_, "next_step": d_.get("next_step", "")}
               for d_ in state.get("todos", []) if not d_.get("done") and d_["id"] not in taken_d][:20]  # 📝 to-dos too
@@ -3926,12 +3917,12 @@ def render_qualify_form(state: dict) -> None:
                                  + ("</s>" if t["status"] != "open" else "") for t in on_today) + "</div>",
                     unsafe_allow_html=True)
     block_slot = st.container()  # 🎯 the focus block goes first (filled in below, once we know what's picked)
-    for t in sorted([t for t in state["tasks"] if t["status"] == "open" and t.get("mission_day") != today.isoformat()
-                     and not ((t.get("block") or {}).get("date", "") > today.isoformat())], key=lambda t: t["deadline"]):
+    for t in RK.rank([t for t in state["tasks"] if t["status"] == "open" and t.get("mission_day") != today.isoformat()
+                      and not ((t.get("block") or {}).get("date", "") > today.isoformat())], "start", now()):
         k = f"t:{t['id']}"
         ttl_ = t["title"] if len(t["title"]) <= 44 else t["title"][:42].rstrip(" ,(·+") + "…"  # one line per pill
         opts[k] = (f"{_rel_day(parse_dt(t['deadline']), today, dated=True)} · {ttl_} · "
-                   f"{min_label(t.get('minutes') or 30)}", t)  # due date first: they're in date order
+                   f"{min_label(t.get('minutes') or 30)}", t)  # best first: due soon, then what matters, then easiest to start
         groups["t"].append(k)
         if parse_dt(t["deadline"]).date() <= today:
             default_t.append(k)
@@ -5489,25 +5480,9 @@ def render_sort_pick(state: dict, key: str) -> None:
                               "quickest of those on top: small win first, momentum after.")
 
 
-def _set_tag(state: dict, t: dict, field: str, key: str) -> None:
-    v = st.session_state.get(key)
-    if v:
-        t[field] = v
-    else:
-        t.pop(field, None)
-    save_state(state)
-
-
 def render_tags(state: dict, t: dict, scope: str, extra=None) -> None:
-    """🔥📌🌱 priority and 🪶🧱🏔️ difficulty, one tap each (tap again to clear). `extra` draws in a third column
-    (the mission row puts ↩️ Send back there)."""
-    c1, c2 = st.columns(2)
-    for col, field, opts, helps, label in ((c1, "prio", RK.PRIO, RK.PRIO_HELP, "Priority"),
-                                           (c2, "diff", RK.DIFF, RK.DIFF_HELP, "Difficulty")):
-        k = f"tag_{field}_{scope}_{t['id']}"
-        st.session_state[k] = t.get(field) if t.get(field) in opts else None
-        col.pills(label, list(opts), format_func=opts.get, key=k, on_change=_set_tag, args=(state, t, field, k),
-                  help=" · ".join(f"{opts[o]}: {helps[o]}" for o in opts))
+    """Priority and difficulty are worked out from the task now (rank.py), so there's nothing to tap here; this
+    only draws `extra` (the mission row puts ↩️ Send back there)."""
     if extra:
         with st.container(key=f"tagx_{scope}_{t['id']}"):
             extra()

@@ -1,9 +1,11 @@
 """
 🏷️ Priority, difficulty and the order you see your tasks in. No Streamlit imports.
 
-Two tags, picked by tapping (no numbers):
-  priority    🔥 Must  ·  📌 Should  ·  🌱 Could
-  difficulty  🪶 Easy  ·  🧱 Medium  ·  🏔️ Hard      (how hard it feels to start, not how long it takes)
+Two tags, worked out from the task itself (nothing to tap):
+  priority    🔥 Must  ·  📌 Should  ·  🌱 Could      goal / consequence / Big-Boss / due within a day → Must;
+                                                       a to-do block or due 7+ days out → Could; else Should
+  difficulty  🪶 Easy  ·  🧱 Medium  ·  🏔️ Hard      deep work / Big-Boss / 90+ min / already extended → Hard;
+                                                       15 min or less (or Quick, not deep work) → Easy; else Medium
 
 Orders:
   start  ✨ Start here   built for getting going: anything due within 3 h first, then by priority, and inside each
@@ -28,22 +30,36 @@ _PR = {"must": 0, "should": 1, "could": 2}
 _DR = {"easy": 0, "medium": 1, "hard": 2}
 
 
-def prio(t: dict) -> str:
-    return t.get("prio") if t.get("prio") in PRIO else "should"
+def prio(t: dict, now: datetime | None = None) -> str:
+    """Inferred, never picked: what the task already says about how much it matters. (Old hand-set tags are
+    ignored on purpose: there's no picker any more, so a stale one could never be cleared.)"""
+    try:
+        due = _due(t)
+    except (KeyError, TypeError, ValueError):
+        return "should"
+    now = now or datetime.now(due.tzinfo)
+    if t.get("goal_id") or (t.get("consequence") or "").strip() or t.get("difficulty") in ("Big", "Boss") \
+            or due - now <= timedelta(hours=24):
+        return "must"
+    if t.get("todo_block") or t.get("origin") == "todo" or due - now >= timedelta(days=7):
+        return "could"
+    return "should"
 
 
 def diff(t: dict) -> str:
-    return t.get("diff") if t.get("diff") in DIFF else "medium"
+    """Inferred: how hard it is to start. Deep work, big jobs and anything already pushed back are Hard."""
+    m = _mins(t)
+    if t.get("category") == "deep" or t.get("difficulty") in ("Big", "Boss") or m >= 90 \
+            or (t.get("extensions") or 0) > 0:
+        return "hard"
+    if m <= 15 or t.get("difficulty") == "Quick":
+        return "easy"
+    return "medium"
 
 
 def chips(t: dict) -> str:
-    """The row prefix: only what you've set (an untagged task stays clean)."""
-    out = []
-    if t.get("prio") in PRIO:
-        out.append(PRIO[t["prio"]].split()[0])
-    if t.get("diff") in DIFF:
-        out.append(DIFF[t["diff"]].split()[0])
-    return "".join(out)
+    """No row prefix: the tags are inferred, so they'd only repeat what the row already says."""
+    return ""
 
 
 def _mins(t: dict) -> int:
@@ -71,11 +87,11 @@ def rank(tasks: list[dict], mode: str, now: datetime) -> list[dict]:
     elif mode == "easy":
         key = lambda t: (_DR[diff(t)], _mins(t), _due(t))  # noqa: E731
     elif mode == "prio":
-        key = lambda t: (_PR[prio(t)], _due(t), friction(t))  # noqa: E731
+        key = lambda t: (_PR[prio(t, now)], _due(t), friction(t))  # noqa: E731
     elif mode == "due":
-        key = lambda t: (_due(t), _PR[prio(t)])  # noqa: E731
+        key = lambda t: (_due(t), _PR[prio(t, now)])  # noqa: E731
     else:  # start
-        key = lambda t: (0 if urgent(t, now) else 1, _PR[prio(t)], friction(t), _due(t))  # noqa: E731
+        key = lambda t: (0 if urgent(t, now) else 1, _PR[prio(t, now)], friction(t), _due(t))  # noqa: E731
     return sorted(tasks, key=key)
 
 
@@ -88,12 +104,12 @@ def why_first(t: dict, now: datetime) -> str:
         return f"Due in {f'{h} h ' if h else ''}{mm} min. Do it first, then everything else is calmer."
     if diff(t) == "easy" and m <= 20:
         return f"A {m}-minute easy one: a quick win to get rolling."
-    if diff(t) == "hard" and prio(t) == "must":
+    if diff(t) == "hard" and prio(t, now) == "must":
         return "The hard one that matters. Do it while you're fresh; the rest will feel light after."
     if m <= 15:
         return f"Only {m} minutes. Start it and you're already moving."
-    if prio(t) == "must":
-        return "It has to happen today. Starting is the hard part: give it 10 minutes."
+    if prio(t, now) == "must":
+        return "This one matters most. Starting is the hard part: give it 10 minutes."
     return "Lowest friction on the list. Start here and build momentum."
 
 
