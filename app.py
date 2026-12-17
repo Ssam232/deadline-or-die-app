@@ -1173,6 +1173,7 @@ SAVE_MAX = 3_000_000  # chars. A real save is well under 1 MB; anything near thi
 
 def save_state(state: dict) -> None:
     _scrub(state)
+    state["saved_at"] = now().isoformat()  # 🛠️ the Admin workflow and nagger only write the save when this is old
     _m = _mem_latest()  # newer copy = higher rev than anything out there: a reload never trades it for an older one
     state["rev"] = max(int(state.get("rev", 0)), int(_m[1].get("rev", 0)) if _m and isinstance(_m[1], dict) else 0) + 1
     broadcast_lock(state)
@@ -1214,6 +1215,37 @@ def save_state(state: dict) -> None:
                                           jr_map))
     except Exception as e:
         flash(f"⚠️ Couldn't save to Notion ({e}). Your progress is kept on this server for now.", "error")
+
+
+def admin_inbox(state: dict) -> list[tuple[str, str]]:
+    """🛠️ Apply commands queued from chat (Notion → 🛠️ Admin page), write each result back to its block, and check
+    in (the heartbeat tells the Admin workflow and the nagger that a tab is live, so they leave the save alone).
+    Returns flash messages; non-empty means the state changed and needs saving."""
+    if not notion_cfg():
+        return []
+    import admin as ADM
+    n, _ids = notion_ctx()
+    page = st.session_state.get("_admin_page")
+    if not page:
+        page = st.session_state["_admin_page"] = ADM.ensure_page(n, notion_cfg()[1])
+    info = ADM.read_page(n, page)
+    queued = [c for c in info["commands"] if c.get("state") == "queued"]
+    msgs = []
+    if queued:
+        _backup_async(state, f"before admin ({len(queued)} command(s))")
+        res = ADM.apply_batch(state, queued, now(), TZ, "app")
+        for c, r in zip(queued, res):
+            ADM.record(n, c, r)
+            if r["state"] == "applied":
+                msgs.append(("success", f"🛠️ From chat: {r['summary']}"))
+            elif r["state"] == "rejected":
+                msgs.append(("warning", f"🛠️ A change from chat didn't apply: {r['summary'][:200]}"))
+        note_sync_errors([f"admin: {r['summary']}" for r in res if r["state"] == "rejected"])
+        if not any(r["state"] == "applied" for r in res):
+            msgs = []  # nothing changed: no save (the rejection is on its block in Notion and in the log)
+    ADM.beat(n, page, info, "heartbeat", {"at": now().isoformat(), "rev": state.get("rev"),
+                                          "applied": sum(m[0] == "success" for m in msgs)})
+    return msgs
 
 
 def sync_from_notion(state: dict) -> tuple[list[tuple[str, str]], bool]:
@@ -11684,6 +11716,12 @@ if _SYNC_LATER:
             _sm, _changed = list(_sm) + [("success", m_) for m_ in _jr], True
     except Exception as e:  # noqa: BLE001 — the journal import never blocks the app
         _sm = list(_sm) + [("warning", f"Couldn't read your Notion journal: {e}")]
+    try:  # 🛠️ adjustments queued from chat: applied here, by the tab holding the newest copy
+        _am = admin_inbox(state)
+        if _am:
+            _sm, _changed = list(_sm) + _am, True
+    except Exception as e:  # noqa: BLE001 — the admin queue never blocks the app
+        note_sync_errors([f"admin queue: {e}"])
     if _changed:
         save_state(state)
     if _sm or _changed:

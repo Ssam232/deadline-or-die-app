@@ -1,0 +1,33 @@
+name: Admin
+# 🛠️ Small, logged adjustments to the game from chat. See admin_cli.py for the modes and admin.py for the commands.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "status | run | dry | process | force"
+        required: true
+        default: status
+      commands:
+        description: 'JSON: one command or a list, e.g. [{"op":"coins","delta":10,"note":"why"}]'
+        required: false
+        default: ""
+concurrency:
+  group: admin
+  cancel-in-progress: false
+jobs:
+  admin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet requests tzdata
+      - run: python admin_cli.py
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_PARENT_PAGE: ${{ secrets.NOTION_PARENT_PAGE }}
+          DOD_TZ: America/Edmonton
+          ADMIN_MODE: ${{ inputs.mode }}
+          ADMIN_COMMANDS: ${{ inputs.commands }}

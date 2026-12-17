@@ -352,6 +352,16 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
                 save["journal"][k]["pm"].pop("notion_sig", None)
         save_json(n, ids["save_page"], save, budget=45)  # same rev: the app's own newer copy still wins  # leftover blocks are ignored on load; next run tidies more
         print(f"::notice title=save repair::removed nested journal signatures from {len(bad)} day(s)")
+    admin_rep = None
+    try:  # 🛠️ changes queued from chat: applied here only when the app has been quiet (else the app does it)
+        import admin as ADM
+        admin_rep = ADM.process_outside(n, parent, ids, save, now, TZ, "nagger")
+        if admin_rep.get("applied") or admin_rep.get("waiting") or admin_rep.get("error"):
+            print(f"::notice title=admin queue::{json.dumps({k: admin_rep.get(k) for k in ('queued', 'waiting', 'app_quiet_min', 'error')})}"
+                  + "".join(f" | {r['state']}: {r['summary'][:120]}" for r in admin_rep.get("applied", [])))
+    except Exception as e_:  # noqa: BLE001 — the queue never stops the nags
+        admin_rep = {"error": f"{type(e_).__name__}: {e_}"[:200]}
+        print(f"::warning title=admin queue::{admin_rep['error']}")
     if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":  # manual run = a full Zotero check too
         zu, zk = os.getenv("ZOTERO_USER_ID"), os.getenv("ZOTERO_API_KEY")
         if not (zu and zk):
@@ -535,7 +545,7 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
             if stt["rest"]:
                 body += ("\n\n🪂 Bailed out today. Rest, reset." if stt.get("bailout") else "\n\n🛌 Pit stop day. Rest.")
             elif not stt["qualified"] and stt["optional"]:
-                body += ("\n\n🎄 Holiday" if daily.on_holiday(save, today) else "\n\n🚦 Weekend") + ": qualifying is optional. Lock in any time today for +15 fuel."
+                body += ("\n\n🎄 Holiday" if daily.on_holiday(save, now.date()) else "\n\n🚦 Weekend") + ": qualifying is optional. Lock in any time today for +15 fuel."
             elif not stt["qualified"]:
                 body += f"\n\n🚦 Qualifying closes {stt['deadline']:%I:%M %p} — lock in today's mission."
             body += f"\n📅 Day streak: {stt['day_streak']}"
@@ -549,7 +559,7 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
             if SH.held_total(save):
                 body += f"\n🛡️ {SH.held_total(save)} held — finish one task and it's cancelled."
             import lootbox as LB_
-            lh_ = LB_.lucky_hour(today)
+            lh_ = LB_.lucky_hour(now.date())
             n_cr = len(save.get("crates", []))
             body += (f"\n🍀 Lucky hour today: {lh_ % 12 or 12} {'AM' if lh_ < 12 else 'PM'} (crates roll luckier)"
                      + (f" · 🎁 {n_cr} crate{'s' * (n_cr != 1)} waiting" if n_cr else ""))
@@ -585,6 +595,16 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
     if save:  # keep-alive so the PC enforcer / iPhone Shortcut always have a fresh lock state
         LK.publish(topic, LK.status(save, now))
     save_json(n, ids["nag_page"], mem)
+    try:  # 🩺 one line chat can read: when the nagger last ran and how it went
+        import admin as ADM
+        pg = ADM.ensure_page(n, parent)
+        ADM.beat(n, pg, ADM.read_page(n, pg), "nagger", {
+            "at": now.isoformat(), "rev": save.get("rev"), "sent": len(sent),
+            "open_tasks": sum(t.get("status") == "open" for t in save.get("tasks", [])),
+            "admin": {k: (admin_rep or {}).get(k) for k in ("queued", "waiting", "error")},
+            "run": os.getenv("GITHUB_RUN_ID")})
+    except Exception as e_:  # noqa: BLE001
+        print(f"::warning title=nagger health::{type(e_).__name__}: {e_}"[:200])
     if ids.get("dashboard") and save:
         try:  # keeps the Notion countdowns fresh even when the app isn't opened
             update_dashboard(n, ids["dashboard"], save, TZ, app_url)

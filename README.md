@@ -278,6 +278,36 @@ Eight-week championships (season 1 started Mon Nov 9, 2026). Points: **2 per fin
 ## ⭐ Prestige
 Once you own all 14 cars and every part is at L7, Garage → ⭐ Prestige lets you retire the build: all parts go back to stock, you keep every car, your paint and your coins, and you get a permanent ⭐ badge plus +5% coins on every task (stacks to +20% over four prestiges).
 
+## 🛠️ Adjusting the game from chat (Admin)
+
+Small fixes no longer need a code change or a reloaded tab. Claude (or you, from GitHub → Actions → **Admin** → Run
+workflow) queues a command; it's applied by whoever holds the newest copy of the save:
+
+- **the app**, on your next tap (it checks the queue on load and every 5 min), or
+- **the Admin workflow / the nagger**, but only once the app has been quiet for 20 min, so an open tab can't save an
+  older copy over the change. They back up the save first (🗄️ Backups (auto)).
+
+Every command and its result (what changed, the old values) stays as a code block on the **🛠️ Deadline or Die — Admin**
+page in Notion: that's the audit log. The page also shows the app's last check-in and the nagger's last run.
+
+Modes: `status` (read only), `dry` (try on a copy), `run`, `process`, `force` (apply even if the app looks active).
+
+| op | fields | does |
+|---|---|---|
+| `complete` | `task`, `note` | finishes an open task, pays its listed reward + XP, streak +1 (no pit crate) |
+| `redeem` | `task`, `note` | a miss within 72 h: half the penalty back, half the XP, penalty served |
+| `cancel` | `task`, `note` | takes an open task off the board, no penalty |
+| `move` | `task`, `due` | new deadline (`2026-12-20` = 11:59 PM, or `2026-12-20 17:00`) |
+| `rename` | `task`, `title` | |
+| `coins` / `xp` | `delta`, `note` | ledger entry "🛠️ Adjusted from chat" |
+| `streak` | `value`, `note` | |
+| `holiday` / `holiday_off` | `start`, `end` | books / ends a 🎄 holiday |
+| `todo_add` / `todo_done` | `title` (+`minutes`) / `todo` | |
+| `set` | `path`, `value`, `note` | any field, e.g. `settings.grace_minutes` or `tasks.<id>.minutes` (type-checked) |
+| `get` | `path` | read one field |
+
+`task` is an id or a title that matches exactly one task.
+
 ## The rules
 | Mechanic | What it does |
 |---|---|
