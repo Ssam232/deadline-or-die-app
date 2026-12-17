@@ -93,7 +93,7 @@ def parse_dt(s: str) -> datetime:
 def collect(save: dict, rows: list[dict]) -> list[dict]:
     out = []
     for t in save.get("tasks", []):
-        if t.get("status") == "open":
+        if t.get("status") == "open" and not t.get("todo_block"):  # 🎯 to-do blocks have no real deadline
             out.append({"key": t["id"], "title": t["title"], "deadline": parse_dt(t["deadline"]),
                         "reward": t["reward"], "penalty": t["penalty"], "consequence": t.get("consequence", ""),
                         "unsynced": False})

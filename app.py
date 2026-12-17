@@ -730,6 +730,8 @@ def _push_tasks_once(n: Notion, ids: dict, state: dict) -> list[str]:
     for t in state["tasks"]:
         if t.get("notion_burned"):  # 🔥 a row Notion kept refusing even in a fresh table: not synced any more
             continue
+        if t.get("todo_block") and t["status"] in ("open", "cancelled") and not t.get("sync_page"):
+            continue  # 🎯 a block on a to-do stays out of the Notion Tasks table unless you finish the to-do itself
         goal = goal_title(state, t.get("goal_id"))
         sig = hashlib.md5(json.dumps(task_props(t, goal), sort_keys=True, default=str).encode()).hexdigest()
         if t.get("_sig") == sig and t.get("sync_page"):
@@ -1944,6 +1946,57 @@ def pause_ymca_once(state: dict) -> None:
         flash(f"⏸️ Paused for the holidays through Mon Jan 4: {', '.join(names)}. Change it under Commitments.", "success")
 
 
+# 📝 Rows Claude added to the Notion Tasks table on Dec 17, 2026 as dated deadlines (with 5:59 AM due times) when
+# you'd only asked for them on the to-do list. Prefix of the title → what the to-do says (a real outside deadline
+# stays in the text, since a to-do has no date).
+CLAUDE_ROWS_2026_12_17 = {
+    "Send Eli specimen ideas": " · by Fri Dec 18",
+    "Review blog posts on the site review branch": "",
+    "60 min on honours paper": "",
+    "60 min proposal class prep": "",
+    "Ask 2 referees for 1834 Fellowship letters": "",
+    "60 min drafting ISB 2027 abstract": "",
+    "Submit ISB 2027 abstract": "",
+    "60 min on 1834 Fellowship cover letter": "",
+    "60 min: start Jan 28 group meeting talk": "",
+    "Submit 1834 Fellowship application": " · by Sun Jan 31",
+}
+
+
+def claude_rows_to_todos_once(state: dict) -> None:
+    """📝 One-off (asked for on Dec 17, 2026): the rows above leave the deadline list (closed with no penalty, their
+    Notion rows tidied like any dropped task) and go on the to-do list, in date order. Plus the Hellamaid
+    scholarship, which went into Notion with no date and so never showed up anywhere."""
+    if state.get("claude_rows_todo_2026_12_17"):
+        return
+    state["claude_rows_todo_2026_12_17"] = True
+    todos = state.setdefault("todos", [])
+    have = {x["title"].strip().lower() for x in todos if not x.get("done")}
+    moved = []
+    for t in sorted(state["tasks"], key=lambda t: t["deadline"]):
+        if t.get("status") != "open" or t.get("source") != "notion-sync" or (t.get("created") or "") < "2026-12-16":
+            continue
+        key = next((k for k in CLAUDE_ROWS_2026_12_17 if t["title"].startswith(k)), None)
+        if not key:
+            continue
+        title = t["title"] + CLAUDE_ROWS_2026_12_17[key]
+        if title.strip().lower() not in have:
+            todos.append({"id": uuid.uuid4().hex[:8], "title": title, "minutes": t.get("minutes"),
+                          "created": now().isoformat()})
+            have.add(title.strip().lower())
+        t.update(status="cancelled", cancelled_at=now().isoformat(), cancel_reason="moved to the to-do list")
+        t.pop("mission_day", None)
+        moved.append(t["title"])
+    hm = "Hellamaid scholarship application (300 to 500 words, rolling)"
+    if not any("hellamaid" in x for x in have):
+        todos.append({"id": uuid.uuid4().hex[:8], "title": hm, "minutes": 60, "created": now().isoformat()})
+        moved.append("Hellamaid")
+    save_state(state)
+    if moved:
+        flash(f"📝 Moved {len(moved)} item{'s' * (len(moved) != 1)} to your **to-do list** (no due dates, no penalty). "
+              "They're offered when you qualify.", "success")
+
+
 def reverse_invitational_once(state: dict) -> None:
     """↩️ One-off (asked for on Dec 7, 2026): undo the last Invitational, run before the race fixes went in. Entry and
     running costs back (less any prize), the car's wear back, the result and any trophy struck, and this week's
@@ -2026,6 +2079,13 @@ def process_overdue(state: dict) -> list[str]:
                 msgs.append(f"🏖️ **{t['title']}** came due while you were away: it's due tonight instead.")
     for t in state["tasks"]:
         if t["status"] == "open" and now() > parse_dt(t["deadline"]) + grace and not under_the_flag(state, t):
+            if t.get("todo_block"):  # 🎯 a block on a to-do was never a deadline: it goes back, the block was judged
+                d_ = task_to_todo(state, t)
+                if t.get("next_step"):
+                    d_["next_step"] = t["next_step"]
+                msgs.append(f"📝 **{t['title'][:60]}** went back to your to-do list"
+                            + (f" (next: {t['next_step'][:60]})" if t.get("next_step") else "") + ".")
+                continue
             msgs.append(fail_task(state, t, "Missed deadline"))
     return msgs
 
@@ -3713,44 +3773,59 @@ def _qi(x) -> list:
     return x
 
 
-def _slice_picker(state: dict, today, picked: list, opts: dict, fk) -> list:
-    """⏱️ 'Put 45 min into Thesis chapter today': counts toward qualifying, the task's own deadline stays put.
-    Returns the queued slices as [(task, minutes)]."""
+def _slice_picker(state: dict, today, picked: list, opts: dict, fk, where=None) -> list:
+    """🎯 Focus block ('60 min on the thesis chapter today'): the main way to qualify. It counts toward the hour, the
+    task's own deadline stays put, and the focus timer is what finishes it, so it works for jobs that take more than a
+    day. Drawn in `where` (the top of the form). Returns the queued blocks as [(task, minutes, next step)]."""
     taken = {opts[k][1]["id"] for k in picked if k[:2] in ("t:", "g:")}
     have = {sl["tid"]: sl["min"] for sl in daily.slices(state, today)}
     cands = [t for t in sorted(state["tasks"], key=lambda t: t["deadline"]) if t["status"] == "open"
              and t["id"] not in taken and not t["title"].startswith("🚨")][:40]
-    q = [x for x in st.session_state.setdefault("q_slices", []) if any(t["id"] == x[0] for t in cands)]
+    taken_d = {opts[k][1]["id"] for k in picked if k.startswith("d:")}
+    cands += [{"id": f"todo:{d_['id']}", "title": d_["title"], "_todo": d_, "next_step": d_.get("next_step", "")}
+              for d_ in state.get("todos", []) if not d_.get("done") and d_["id"] not in taken_d][:20]  # 📝 to-dos too
+    q = [tuple(x) + ("",) * (3 - len(x)) for x in st.session_state.setdefault("q_slices", [])
+         if any(t["id"] == x[0] for t in cands)]
     st.session_state["q_slices"] = q
     by = {t["id"]: t for t in cands}
-    with fold("q_slice", "⏱️ Or put time into something bigger · its deadline stays" + (f" ({len(q)})" if q else ""),
-              bool(q)) as _fo:
-        if _open(_fo):  # collapsed = not built (faster page, smaller download)
-            st.caption("A slice counts toward the hour like a task, but it's done when the **focus timer** logs that much "
-                       "on it today. Once locked in it can't shrink: minutes you don't log cost "
-                       f"{daily.SLICE_PEN_PER_HOUR}/h (× your level) at midnight. Any real time on it saves the day from "
-                       "being a zero.")
-            if cands:
-                c1, c2, c3 = st.columns([3, 2, 1], vertical_alignment="bottom")
-                tid = c1.selectbox("Task", [t["id"] for t in cands], index=None, key=f"q_sl_t{fk}",
-                                   format_func=lambda i: by[i]["title"] + f" · due {_rel_day(parse_dt(by[i]['deadline']), today, dated=True)}"
-                                   + (f" · ⏱️ {have[i]} min already" if i in have else ""),
-                                   placeholder="Pick a task…", label_visibility="collapsed")
-                mins = c2.segmented_control("Slice", daily.SLICE_LENGTHS, default=45, format_func=min_label,
+    need = daily.FOCUS_QUALIFY_MIN
+    with (where or st.container()), st.container(border=True, key=f"q_block{fk}"):
+        st.markdown("<div class='dod-step'><b>1</b> Pick your focus block</div>", unsafe_allow_html=True)
+        st.caption(f"Timer minutes on one real task. 60 min qualifies on its own; every mission needs {need}+.")
+        if cands:
+            tid = st.selectbox("Task", [t["id"] for t in cands], index=None, key=f"q_sl_t{fk}",
+                               format_func=lambda i: ("📝 " + by[i]["title"] + " · to-do" if by[i].get("_todo") else
+                                                      by[i]["title"] + f" · due {_rel_day(parse_dt(by[i]['deadline']), today, dated=True)}")
+                               + (f" · 🎯 {have[i]} min already" if i in have else ""),
+                               placeholder="What will you work on?", label_visibility="collapsed")
+            if tid:  # the rest shows once there's a task: one decision at a time
+                mins = st.segmented_control("Block", daily.SLICE_LENGTHS, default=60, format_func=min_label,
                                             key=f"q_sl_m{fk}", label_visibility="collapsed")
-                if c3.button("＋ Slice", key=f"q_sl_add{fk}", use_container_width=True, disabled=not (tid and mins)):
-                    q = [x for x in q if x[0] != tid] + [(tid, int(mins))]
+                prev = by[tid].get("next_step") or ""
+                c3, c4 = st.columns([4, 1.2], vertical_alignment="bottom")
+                note = c3.text_input("First move", key=f"q_sl_n{fk}_{tid}", value=prev, label_visibility="collapsed",
+                                     placeholder="First move, e.g. “finish section 3” (optional)",
+                                     help="📍 Carried over from last time" if prev else None)
+                if c4.button("＋ Add block", key=f"q_sl_add{fk}", use_container_width=True, disabled=not mins):
+                    q = [x for x in q if x[0] != tid] + [(tid, int(mins), (note or "").strip())]
                     st.session_state["q_slices"] = q
                     st.rerun()
-            else:
-                st.caption("No open tasks to slice yet.")
-            for i, (tid_, m_) in enumerate(q):
-                c1, c2 = st.columns([6, 1], vertical_alignment="center")
-                c1.markdown(f"⏱️ **{min_label(m_)}** on {html.escape(by[tid_]['title'])}")
-                if c2.button("✕", key=f"q_sl_x{fk}_{i}", help="Not committed yet: remove it"):
-                    st.session_state["q_slices"] = [x for x in q if x[0] != tid_]
-                    st.rerun()
-    return [(by[t_], m_) for t_, m_ in q]
+                st.caption(("📝 It stays a to-do: tonight it goes back on the list with your next step, no miss. "
+                            if by[tid].get("_todo") else "Due date stays put, so big jobs can take a block a day. ")
+                           + f"Finish it on the timer: "
+                           f"+{round(daily.BLOCK_BONUS * daily.level_factor(state))} clean lap. Unlogged minutes cost "
+                           f"{daily.SLICE_PEN_PER_HOUR}/h × level at midnight.")
+        else:
+            st.caption("No open tasks to put a block on yet. Add one below, then come back.")
+        for i, (tid_, m_, n_) in enumerate(q):
+            c1, c2 = st.columns([6, 1], vertical_alignment="center")
+            c1.markdown(f"🎯 **{min_label(m_)}** on {html.escape(by[tid_]['title'])}"
+                        + (f" <span style='color:#8b909c'>· first: {html.escape(n_)}</span>" if n_ else ""),
+                        unsafe_allow_html=True)
+            if c2.button("✕", key=f"q_sl_x{fk}_{i}", help="Not committed yet: remove it"):
+                st.session_state["q_slices"] = [x for x in q if x[0] != tid_]
+                st.rerun()
+    return [(by[t_], m_, n_) for t_, m_, n_ in q]
 
 
 def _q_restore(state: dict) -> None:
@@ -3850,6 +3925,7 @@ def render_qualify_form(state: dict) -> None:
                     + " · ".join(("<s>" if t["status"] != "open" else "") + html.escape(t["title"][:40])
                                  + ("</s>" if t["status"] != "open" else "") for t in on_today) + "</div>",
                     unsafe_allow_html=True)
+    block_slot = st.container()  # 🎯 the focus block goes first (filled in below, once we know what's picked)
     for t in sorted([t for t in state["tasks"] if t["status"] == "open" and t.get("mission_day") != today.isoformat()
                      and not ((t.get("block") or {}).get("date", "") > today.isoformat())], key=lambda t: t["deadline"]):
         k = f"t:{t['id']}"
@@ -3882,7 +3958,8 @@ def render_qualify_form(state: dict) -> None:
     # 📝 to-dos (no due date) and 🗺️ roadmap blocks booked for later days: pull either into today
     for d_ in [x for x in state.get("todos", []) if not x.get("done")][:10]:
         k = f"d:{d_['id']}"
-        opts[k] = (f"{d_['title'][:48]}" + (f" · {min_label(d_['minutes'])}" if d_.get("minutes") else ""), d_)
+        ttl_ = d_["title"] if len(d_["title"]) <= 48 else d_["title"][:46].rstrip(" ,(·") + "…"
+        opts[k] = (ttl_ + (f" · {min_label(d_['minutes'])}" if d_.get("minutes") else ""), d_)
         groups.setdefault("d", []).append(k)
     for t in sorted((t for t in state["tasks"] if t["status"] == "open" and t.get("goal_id")
                      and (t.get("block") or {}).get("date", "") > today.isoformat()),
@@ -3910,73 +3987,78 @@ def render_qualify_form(state: dict) -> None:
     qualified_ = daily.peek_day(state, today).get("qualified")
     heads = {"t": "Your tasks", "d": "📝 To-do", "g": "🗺️ From your roadmaps · do it today instead",
              "b": "From your board · an hour of prep on it", "z": "Reading list", "r": "🕘 Recent · do it again"}
-    if any(groups.values()):
-        st.markdown("<div class='dod-step'><b>1</b> Pick what you'll do today</div>", unsafe_allow_html=True)
-    for g in [g_ for g_ in ("t", "d", "g", "b", "z", "r") if g_ in groups]:
-        keys = groups[g]
-        if not keys:
-            continue
-        if g == "r":  # 🕘 recents fold away: open it when you want one again (picks stay while it's shut)
-            with st.expander(f"🕘 Recent · do it again · {len(keys)}",
-                             expanded=bool(st.session_state.get(f"q_pick_r{fk}"))):
-                picked += st.pills(heads[g], keys, selection_mode="multi", key=f"q_pick_{g}{fk}",
-                                   label_visibility="collapsed", format_func=lambda k: opts[k][0]) or []
-            continue
-        picked += st.pills(heads[g], keys, selection_mode="multi", key=f"q_pick_{g}{fk}",
-                           default=default_t if g == "t" else None, format_func=lambda k: opts[k][0]) or []
-    sl_new = _slice_picker(state, today, picked, opts, fk)  # ⏱️ time into something bigger, deadline untouched
+    has_open = any(t["status"] == "open" for t in state["tasks"])
+    # everything that isn't the focus block lives in one fold: open it to add more (progressive disclosure, one level)
+    with st.expander("➕ More for today · optional", expanded=not has_open):
+        for g in [g_ for g_ in ("t", "d", "g", "b", "z", "r") if g_ in groups]:
+            keys = groups[g]
+            if not keys:
+                continue
+            if g == "r":  # 🕘 recents tuck into a popover (no expander inside an expander)
+                with st.popover(f"🕘 Recent · do it again · {len(keys)}"):
+                    picked += st.pills(heads[g], keys, selection_mode="multi", key=f"q_pick_{g}{fk}",
+                                       label_visibility="collapsed", format_func=lambda k: opts[k][0]) or []
+                continue
+            picked += st.pills(heads[g], keys, selection_mode="multi", key=f"q_pick_{g}{fk}",
+                               default=default_t if g == "t" else None, format_func=lambda k: opts[k][0]) or []
+        sug = [k for k in picked if k[0] in SUG_DUE_KINDS]
+        sug_t = _sug_due_picker(sug, opts, fk) if sug else {}
+        st.markdown("<div style='font-size:.85rem;color:#8b909c;margin:.4rem 0 .1rem'>New task</div>",
+                    unsafe_allow_html=True)
+        st.pills("Quick add", [x[0] for x in Q.TEMPLATES], key=f"q_tpl{fk}", selection_mode="single",
+                 label_visibility="collapsed", on_change=_q_tpl, args=(f"q_tpl{fk}", state))
+        queue_slot = st.container(key=f"q_queue{fk}")  # queued tasks sit right above the box you type in
+        with st.form(f"q_form{fk}", clear_on_submit=True, border=False, enter_to_submit=True):
+            txt_ = st.text_input("New task", key=f"q_new{fk}", label_visibility="collapsed",
+                                 placeholder="e.g. Write 300 words of methods 45m (Enter to add)")
+            c2, c3 = st.columns([3, 1], vertical_alignment="bottom")
+            min_ = c2.segmented_control("Time", list(TIME_CHIPS), default=None, key=f"q_min{fk}",
+                                        label_visibility="collapsed",
+                                        help="Leave it unpicked for an honest estimate (inbox/email = 10 min)")
+            add_ = c3.form_submit_button("＋ Add", use_container_width=True, help="Or press Enter")
+    sl_new = _slice_picker(state, today, picked, opts, fk, where=block_slot)  # 🎯 drawn at the top of the form
     _q_restore(state)
+    if add_ and (txt_ or "").strip():
+        _q_put(txt_, TIME_CHIPS.get(min_) if min_ else None, state)
+        st.toast(f"➕ Queued **{html.escape(txt_.strip()[:60])}**", icon="📝")
     pending = st.session_state["q_pending"]
-    # timing lives in one small popover: start + done-by, with the current choice on its label
-    sk, dk = f"q_start{fk}_chip", f"q_due{fk}_chip"
-    s_chip, d_chip = st.session_state.get(sk, "30m"), st.session_state.get(dk, "9 PM")
-    s_lbl = ("now" if s_chip == "Now" else f"in {s_chip}" if s_chip in START_CHIPS and START_CHIPS[s_chip] else "at a set time")
-    with st.popover(f"🕐 Start {s_lbl} · done by {d_chip}", use_container_width=False):
-        start_dt = start_picker(f"q_start{fk}", default="30m")
-        due_t = due_picker(f"q_due{fk}")
-    sug = [k for k in picked if k[0] in SUG_DUE_KINDS]
-    sug_t = _sug_due_picker(sug, opts, fk) if sug else {}
-    st.markdown(f"<div class='dod-step'><b>{2 if any(groups.values()) else 1}</b> "
-                f"{'Or add something new' if any(groups.values()) else 'What will you do today?'}</div>",
-                unsafe_allow_html=True)
-    # how much real work is picked: the 30-min floor shown live, instead of an error after you tap
+    _render_queue(queue_slot, pending, fk, state)
+    riders = [opts[k][1].get("title") or opts[k][0].split(" · ")[0] for k in picked] \
+        + [Q.parse(_qi(x)[0], now())["title"] for x in pending]
+    if riders:  # what's folded away is still on the mission: say so (information scent)
+        st.markdown("<div style='font-size:.82rem;color:#8b909c;margin:-.2rem 0 .3rem'>Riding along: "
+                    + " · ".join(html.escape(r if len(r) <= 42 else r[:40].rstrip() + "…") for r in riders[:5])
+                    + (f" · +{len(riders) - 5} more" if len(riders) > 5 else "") + "</div>", unsafe_allow_html=True)
+    # how much real work is picked: shown live, so the button never surprises you
     real = (sum((opts[k][1].get("minutes") or 60) for k in picked
                 if k[:2] in ("t:", "r:") and V.counts_for_qualifying(opts[k][1]))
             + sum(60 for k in picked if k.startswith("b:")) + sum(PAPER_MIN for k in picked if k.startswith("z:"))
-            + sum(_qi(x)[1] for x in pending if _qi(x)[2] != "pit") + sum(m_ for _, m_ in sl_new))
+            + sum(_qi(x)[1] for x in pending if _qi(x)[2] != "pit") + sum(m_ for _, m_, _n in sl_new))
     n_sel = len(picked) + len(pending) + len(sl_new)
     need = daily.min_mission_minutes(state)
-    st.pills("Quick add", [x[0] for x in Q.TEMPLATES], key=f"q_tpl{fk}", selection_mode="single",
-             label_visibility="collapsed", on_change=_q_tpl, args=(f"q_tpl{fk}", state))
-    # queued tasks sit right above the box you type in (drawn after the form runs, so a new one shows at once)
-    queue_slot = st.container(key=f"q_queue{fk}")
-    with st.form(f"q_form{fk}", clear_on_submit=True, border=False, enter_to_submit=True):
-        c1, c2, c3 = st.columns([0.8, 1.05, 0.3], vertical_alignment="bottom")
-        txt_ = c1.text_input("New task", key=f"q_new{fk}", label_visibility="collapsed",
-                             placeholder="e.g. Write 300 words of methods — Enter to add")
-        min_ = c2.segmented_control("Time", list(TIME_CHIPS), default=None, key=f"q_min{fk}",
-                                    label_visibility="collapsed",
-                                    help="Leave it unpicked for an honest estimate (inbox/email = 10 min)")
-        add_ = c3.form_submit_button("＋ Add", use_container_width=True, help="Or press Enter")
-        if n_sel:
-            ok_ = qualified_ or real >= need
-            st.markdown(f"<div class='dod-meter {'ok' if ok_ else 'low'}'><b>{n_sel}</b> picked · "
-                        f"<b>{min_label(real) if real else '0 min'}</b> of real work"
-                        + ("" if qualified_ else (" ✅" if ok_ else f" · needs {need}+ (🔧 pit checks don't count)"))
-                        + "</div>", unsafe_allow_html=True)
-        verb = "Add" if qualified_ else "🚦 Lock in"
-        go_ = st.form_submit_button(f"{verb} {n_sel} · {min_label(real)}" if n_sel and real else
-                                    ("➕ Add to today" if qualified_ else "🚦 Lock it in"),
-                                    type="primary", use_container_width=True, key=f"q_lock{fk}")  # stable id: the label changes
+    blk = sum(m_ for _, m_, _n in sl_new) + daily.block_minutes(state, today)  # 🎯 timer-checked minutes
+    blk_need = daily.FOCUS_QUALIFY_MIN
+    ok_ = qualified_ or (real >= need and blk >= blk_need)
+    if qualified_:
+        mtxt = "✅ Already qualified today · anything you add is bonus"
+    elif ok_:
+        mtxt = f"<span class='dod-ok'>✅</span> Ready · 🎯 <b>{min_label(blk)}</b> on the timer · <b>{min_label(real)}</b> total"
+    else:
+        miss = ([f"🎯 <b>{min_label(blk) if blk else '0 min'}</b> of {blk_need} min block"] * (blk < blk_need)
+                + [f"<b>{min_label(real) if real else '0 min'}</b> of {min_label(need)} work"] * (real < need))
+        mtxt = "Still to go · " + " · ".join(miss) + (" (🔧 pit checks don't count)" if real < need and n_sel else "")
+    st.markdown(f"<div class='dod-meter {'ok' if ok_ else 'low'}'>{mtxt}</div>", unsafe_allow_html=True)
+    sk, dk = f"q_start{fk}_chip", f"q_due{fk}_chip"
+    s_chip, d_chip = st.session_state.get(sk, "30m"), st.session_state.get(dk, "9 PM")
+    s_lbl = ("now" if s_chip == "Now" else f"in {s_chip}" if s_chip in START_CHIPS and START_CHIPS[s_chip] else "at a set time")
+    c1, c2 = st.columns([1.3, 2], vertical_alignment="center")
+    with c1.popover(f"🕐 Start {s_lbl} · done by {d_chip}", use_container_width=True):
+        start_dt = start_picker(f"q_start{fk}", default="30m")
+        due_t = due_picker(f"q_due{fk}")
+    verb = "➕ Add to today" if qualified_ else "🚦 Lock in"
+    go_ = c2.button(f"{verb} · {min_label(real)}" if real else verb, type="primary", use_container_width=True,
+                    key=f"q_lock{fk}")
     start_t = (start_dt or now()).time()
-    go_top = False
-    go_ = go_ or go_top
-    if (add_ or go_) and (txt_ or "").strip():
-        _q_put(txt_, TIME_CHIPS.get(min_) if min_ else None, state)
-        pending = st.session_state["q_pending"]
-        if add_ and not go_:
-            st.toast(f"➕ Queued **{html.escape(txt_.strip()[:60])}**, just above the box", icon="📝")
-    _render_queue(queue_slot, pending, fk, state)
     if not go_:
         return
     dl = datetime.combine(today, due_t, TZ)
@@ -3991,17 +4073,21 @@ def render_qualify_form(state: dict) -> None:
                + sum((opts[k][1].get("minutes") or 30) for k in picked if k.startswith("d:"))
                + sum(60 for k in picked if k.startswith("b:")) + sum(PAPER_MIN for k in picked if k.startswith("z:"))
                + sum(p_["minutes"] for p_ in parsed if V.counts_for_qualifying(p_))  # 🔧 pit checks don't count
-               + sum(m_ for _, m_ in sl_new))  # ⏱️ slices count at the time you commit
+               + sum(m_ for _, m_, _n in sl_new))  # 🎯 blocks count at the time you commit
     if dl <= now() + timedelta(minutes=5):  # late at night (or a time that's gone by): same time tomorrow
         dl += timedelta(days=1)
     if not parsed and not picked and not sl_new:
-        st.error("Nothing to lock in yet. Type a task and press Enter (or Add), or pick one from your list.")
+        st.error("Nothing to lock in yet. Pick a 🎯 focus block at the top of this card.")
         return
     if minutes < daily.min_mission_minutes(state) and not daily.peek_day(state, today).get("qualified"):
         # the 30-min floor is for qualifying; once the day's locked in, additions are bonus and any size goes
         st.error(f"Too easy — {minutes} min of real work. Today's mission needs at least "
                  f"{daily.min_mission_minutes(state)}. 🔧 Pit checks (inbox, emails, calls…) don't count toward it. "
                  "Add something meatier, or put a time on it (e.g. “45m”).")
+        return
+    if blk < daily.FOCUS_QUALIFY_MIN and not daily.peek_day(state, today).get("qualified"):
+        st.error(f"Add a 🎯 focus block first (top of this card): at least {daily.FOCUS_QUALIFY_MIN} min on the timer "
+                 f"on one real task. Estimates alone don't qualify any more; a 60-min block does it by itself.")
         return
     def sug_due(k: str) -> datetime:
         """A picked suggestion is due at midnight (11:59 PM) unless you set its own time; a time already gone → midnight."""
@@ -4071,12 +4157,17 @@ def render_qualify_form(state: dict) -> None:
         t["origin"] = "new"  # typed in to fill the mission: a send back parks it on the to-do list
         state["tasks"].append(t)
         ids.append(t["id"])
-    for t_, m_ in sl_new:  # ⏱️ committed slices: locked from here on (add more any time, never shrink)
-        daily.add_slice(state, today, t_, m_)
+    for t_, m_, n_ in sl_new:  # 🎯 committed blocks: locked from here on (add more any time, never shrink)
+        if t_.get("_todo"):  # 📝 a block on a to-do: a task for tonight only, so the timer can run on it
+            nx_ = t_["_todo"].get("next_step", "")
+            t_ = todo_to_task(state, t_["_todo"], daily.day_close(state, today, TZ))
+            t_.update(title=t_["from_todo"]["title"], todo_block=True, minutes=m_, origin="todo", next_step=nx_)
+        daily.add_slice(state, today, t_, m_, n_)
     msg = daily.lock_in(state, now(), ids, start_t.strftime("%H:%M"), bank)
     if sl_new:
-        msg += (f" ⏱️ {len(sl_new)} slice{'s' * (len(sl_new) != 1)} committed: the timer finishes "
-                f"{'them' if len(sl_new) > 1 else 'it'}; unlogged minutes cost at midnight.")
+        msg += (f" 🎯 {len(sl_new)} focus block{'s' * (len(sl_new) != 1)} committed: the timer finishes "
+                f"{'them' if len(sl_new) > 1 else 'it'} (clean lap +{round(daily.BLOCK_BONUS * daily.level_factor(state))}); "
+                "unlogged minutes cost at midnight.")
     st.session_state["_qf_n"] = fk + 1
     st.session_state["q_pending"] = []
     st.session_state["q_slices"] = []
@@ -4599,9 +4690,15 @@ def render_today(state: dict) -> None:
                 st.caption("Recharge. Nothing counts against you today. Back on the grid tomorrow.")
                 return
             if not stt["qualified"] and stt["optional"]:
-                st.markdown("### 🚦 Weekend: qualifying is optional")
-                st.caption(f"Sleep in. Lock in a mission any time today for +{c['qualify_fuel']} fuel. Not locking in "
-                           "costs nothing.")
+                _hol = next((v for v in daily.vacations(state) if not v.get("cancelled") and v.get("kind") == "holiday"
+                             and v["start"] <= gd_.isoformat() <= v["end"]), None)
+                if _hol:  # 🎄 a booked holiday, not a weekend (the old banner said weekend on a Thursday)
+                    _he = date.fromisoformat(_hol["end"])
+                    st.markdown(f"### 🎄 Holiday till {_he:%a %b} {_he.day}: qualifying is optional")
+                else:
+                    st.markdown("### 🚦 Weekend: qualifying is optional")
+                st.caption(f"No deadline today. A 🎯 focus block any time pays +{c['qualify_fuel']} fuel and grows your "
+                           f"{stt['day_streak']}-day streak. Skip it and the streak stands still: no growth, no fuel.")
                 render_qualify_form(state)
                 _bail_button(state, stt)
                 return
@@ -4698,27 +4795,39 @@ def render_today(state: dict) -> None:
                 else:
                     st.markdown(f"<div class='dod-mrow bad'><span class='dod-dot'></span><div>{html.escape(t['title'])}"
                                 f" <span class='m'>missed</span></div></div>", unsafe_allow_html=True)
-            for x in sl_:  # ⏱️ slices: locked in, finished by the timer
+            for x in sl_:  # 🎯 focus blocks: locked in, finished by the timer
                 lg_ = daily.slice_logged(state, x["tid"], gd_)
                 t_ = next((t for t in state["tasks"] if t["id"] == x["tid"]), None)
                 if x in sl_ok:
-                    st.markdown(f"<div class='dod-mrow ok'><span class='dod-dot'></span><div><s>⏱️ {min_label(x['min'])} on "
-                                f"{html.escape(x['title'])}</s> <span class='m'>slice done</span></div></div>",
+                    st.markdown(f"<div class='dod-mrow ok'><span class='dod-dot'></span><div><s>🎯 {min_label(x['min'])} on "
+                                f"{html.escape(x['title'])}</s> <span class='m'>block done</span></div></div>",
                                 unsafe_allow_html=True)
+                    if t_ and t_["status"] == "open":  # 📍 a job that spans days: leave yourself the next move
+                        with st.form(f"nx_{x['tid']}", border=False, clear_on_submit=False):
+                            c1, c2 = st.columns([5, 1], vertical_alignment="bottom")
+                            nx_ = c1.text_input("Next step", value=t_.get("next_step") or "", key=f"nx_in_{x['tid']}",
+                                                label_visibility="collapsed",
+                                                placeholder="Where you'll pick up next time (shows on its next block)")
+                            if c2.form_submit_button("Save", use_container_width=True) and nx_.strip():
+                                t_["next_step"] = nx_.strip()[:160]
+                                save_state(state)
+                                st.toast("📍 Saved. It shows the next time you put a block on it.")
                     continue
                 c1, c2 = st.container(key=f"msl_{x['tid']}").columns([6, 1], vertical_alignment="center")
                 pen_ = round(daily.SLICE_PEN_PER_HOUR * daily.level_factor(state) * (x["min"] - lg_) / 60)
-                c1.markdown(f"⏱️ **{min_label(x['min'])}** on {html.escape(x['title'])} "
+                c1.markdown(f"🎯 **{min_label(x['min'])}** on {html.escape(x['title'])} "
                             f"<span class='m'>· {hmin(lg_)} logged · −{pen_} if it's short at midnight</span>"
-                            f"<div class='dod-seg'><i class='ok' style='flex:{max(lg_, 0.01):.2f}'></i>"
+                            + (f"<div class='m'>📍 First: {html.escape(t_['next_step'])}</div>"
+                               if t_ and t_.get("next_step") else "")
+                            + f"<div class='dod-seg'><i class='ok' style='flex:{max(lg_, 0.01):.2f}'></i>"
                             f"<i style='flex:{max(x['min'] - lg_, 0.01):.2f}'></i></div>", unsafe_allow_html=True)
                 running = bool(tm) and tm.get("task_id") == x["tid"]
                 if t_ and t_["status"] == "open" and c2.button(
                         "⏱️" if running else "▶", key=f"mslgo_{x['tid']}", use_container_width=True, disabled=bool(tm),
-                        help="Running" if running else "Start the timer for the rest of this slice"):
+                        help="Running" if running else "Start the timer for the rest of this block"):
                     mins = max(5, int(round(x["min"] - lg_)))
                     _start_timer(state, t_, mins)
-                    flash(f"▶️ **{t_['title']}** — {mins} min to finish the slice. Phone face-down.", sound="win")
+                    flash(f"▶️ **{t_['title']}** — {mins} min to finish the block. Phone face-down.", sound="win")
                     st.rerun()
             if (m or sl_) and len(done) == len(m) and len(sl_ok) == len(sl_):
                 st.success("Mission complete. Anything else today is pure bonus. 🏆")
@@ -5728,7 +5837,7 @@ def render_todo(state: dict) -> None:
                 st.caption("Nothing here. Park anything without a deadline: it'll be offered when you plan your day.")
             qual = daily.peek_day(state, gtoday()).get("qualified")
             for d_ in open_:
-                c1, c2, ce, c3 = st.columns([6, 1.6, .8, .8], vertical_alignment="center")
+                c1, c2, ce, c3 = st.columns([5.6, 1.6, 1.1, .8], vertical_alignment="center")
                 if c1.checkbox(d_["title"] + (f" · {min_label(d_['minutes'])}" if d_.get("minutes") else ""),
                                key=f"todo_ck_{d_['id']}"):
                     d_.update(done=True, done_at=now().isoformat())
@@ -7456,6 +7565,12 @@ def _log_session(state: dict, t: dict, start: datetime, mins: float, tm: dict) -
         drop_msg = (drop_msg + "\n\n" if drop_msg else "") + (
             f"🏁 **Under the flag.** You were on it when the deadline hit, so it isn't late: hand in proof in the next "
             f"{CLUTCH_PROOF_MIN} min and it counts as on time, for {parse_dt(t['deadline']):%A}.")
+    bp_ = daily.pay_block(state, t["id"], night_day(start), bank)  # 🎯 the timer just filled a focus block
+    if bp_:
+        save_state(state)
+        drop_msg = (drop_msg + "\n\n" if drop_msg else "") + (
+            f"🎯 **Clean lap: focus block done, +{bp_}.**"
+            + (" Write where you'll pick up next time on its row in today's mission." if t.get("status") == "open" else ""))
     sc_msg = clear_safety_car(state)
     if sc_msg:
         drop_msg = (drop_msg + "\n\n" if drop_msg else "") + sc_msg
@@ -8249,6 +8364,8 @@ CSS = """<style>
 .dod-meter{font-size:.85rem;color:var(--muted);padding:6px 10px;border-radius:10px;background:var(--card,#141821);
   border:1px solid var(--line);margin:.35rem 0 .1rem}
 .dod-meter b{color:#ece8df}.dod-meter.ok{border-color:rgba(46,196,182,.4)}.dod-meter.low{border-color:rgba(225,6,0,.45)}
+.dod-meter.ok{background:rgba(46,196,182,.07)}.dod-meter .dod-ok{display:inline-block;animation:dodPop .25s ease-out}
+@media (prefers-reduced-motion:reduce){.dod-meter .dod-ok{animation:none}}
 /* Today on a phone: flatten the two columns into one list and put the sections in a phone-friendly order */
 @media (max-width:640px){
   .st-key-today_grid > [data-testid="stHorizontalBlock"],
@@ -9326,6 +9443,7 @@ fix_spark_once(state)
 fix_spark_tkd_2_once(state)
 holiday_from_today_once(state)
 pause_ymca_once(state)
+claude_rows_to_todos_once(state)
 retire_stale_timer(state)
 if not state.get("paint_refund_v1"):  # 🎨 paints became cheaper accents: give back the difference on ones you bought
     _old_paint = {"apex": 300, "mugen": 500, "nsx": 700, "ctr": 1000, "valencia": 1400, "longbeach": 1800, "sonic": 2400}
