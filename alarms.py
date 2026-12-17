@@ -137,6 +137,8 @@ def _tasks(save: dict, now: datetime) -> list[dict]:
     (the first of them carries it), instead of a pile of near-identical ones."""
     out, due = [], {}
     for t in save.get("tasks", []):
+        if t.get("todo_block"):  # 🎯 a focus block on a to-do: no real deadline, so no countdown
+            continue
         try:
             dl = datetime.fromisoformat(t["deadline"])
         except (KeyError, TypeError, ValueError):
@@ -248,10 +250,10 @@ def _day(save: dict, d: date, now: datetime) -> list[dict]:
                               not rest and not extra))
     if daily.qualify_optional(d, save):  # weekends: no countdown, just two friendly offers (cancelled once you lock in)
         for hh, mm, title, msg in (
-                (11, 30, "🚦 Weekend mission?", f"Optional today: lock in 1–3 things any time for +{c['qualify_fuel']} fuel. "
-                                                "No deadline, no penalty."),
-                (14, 30, "🚦 Still time for a weekend mission", f"Lock in something small and the +{c['qualify_fuel']} "
-                                                                "fuel is yours. Skip it and nothing happens.")):
+                (11, 30, "🚦 Weekend mission?", f"No deadline today: one 🎯 focus block any time pays +{c['qualify_fuel']} "
+                                                "fuel and grows your streak."),
+                (14, 30, "🚦 Still time for a weekend block", f"30 to 60 min on the timer and the +{c['qualify_fuel']} "
+                                                              "fuel is yours. Skip it and your streak stands still.")):
             out.append(_alarm(("qw", d, hh), datetime.combine(d, datetime.min.time(), now.tzinfo).replace(hour=hh, minute=mm),
                               title, msg, 3, ["vertical_traffic_light"],
                               not rest and not daily.qualified(save, d) and not daily.on_holiday(save, d)))  # 🎄 quiet

@@ -118,6 +118,11 @@ SLICE_LENGTHS = [15, 30, 45, 60, 90, 120]
 SLICE_PEN_PER_HOUR = 40       # × level factor, for the minutes you didn't log
 SLICE_PEN_CAP = 120           # per day
 SLICE_COUNTS_MIN = 10         # a slice with at least this much logged keeps the day from being a zero day
+# 🎯 Focus blocks (a slice, by its game name) are the backbone of qualifying: estimated task minutes are a guess,
+# timer minutes are real. Every first lock-in needs at least FOCUS_QUALIFY_MIN of them; one 60-min block qualifies
+# on its own. A block the timer fills pays a clean-lap bonus once.
+FOCUS_QUALIFY_MIN = 30
+BLOCK_BONUS = 10              # × level factor
 
 
 def slices(save: dict, d: date) -> list[dict]:
@@ -136,8 +141,11 @@ def slice_done(save: dict, sl: dict, d: date) -> bool:
     return slice_logged(save, sl["tid"], d) >= sl["min"]
 
 
-def add_slice(save: dict, d: date, task: dict, mins: int) -> dict:
-    """Commit (more) time to a task for day d. Adding to an existing slice grows it; nothing ever shrinks it."""
+def add_slice(save: dict, d: date, task: dict, mins: int, next_step: str = "") -> dict:
+    """Commit (more) time to a task for day d. Adding to an existing slice grows it; nothing ever shrinks it.
+    next_step: where you start (kept on the task, so a multi-day job always says where to pick up)."""
+    if next_step.strip():
+        task["next_step"] = next_step.strip()[:160]
     e = day(save, d)
     sl = next((x for x in e.setdefault("slices", []) if x["tid"] == task["id"]), None)
     if sl:
@@ -146,6 +154,22 @@ def add_slice(save: dict, d: date, task: dict, mins: int) -> dict:
         sl = {"tid": task["id"], "title": task["title"], "min": int(mins)}
         e["slices"].append(sl)
     return sl
+
+
+def block_minutes(save: dict, d: date) -> int:
+    """Minutes committed to 🎯 focus blocks on day d."""
+    return sum(int(sl["min"]) for sl in slices(save, d))
+
+
+def pay_block(save: dict, tid: str, d: date, bank) -> int:
+    """🎯 Clean lap: a focus block the timer just filled pays its bonus, once. Returns what it paid."""
+    for sl in slices(save, d):
+        if sl["tid"] == tid and not sl.get("paid") and slice_done(save, sl, d):
+            sl["paid"] = True
+            pay = round(BLOCK_BONUS * level_factor(save))
+            bank(save, pay, f"🎯 Focus block done: {sl['title'][:50]}")
+            return pay
+    return 0
 
 
 def slice_worked(save: dict, d: date) -> bool:
