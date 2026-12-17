@@ -64,7 +64,13 @@ class Notion:
 
     def req(self, method: str, path: str, **kw) -> dict:
         for attempt in range(4):
-            r = self.s.request(method, API + path, headers=self.h, timeout=30, **kw)
+            try:
+                r = self.s.request(method, API + path, headers=self.h, timeout=30, **kw)
+            except (requests.Timeout, requests.ConnectionError) as e:  # a slow Notion moment: wait, try again
+                if attempt == 3:
+                    raise NotionError(f"Notion didn't answer ({type(e).__name__}); try again in a minute.") from e
+                time.sleep(2 + 2 * attempt)
+                continue
             if r.status_code == 429 or r.status_code >= 500:
                 time.sleep(float(r.headers.get("Retry-After", 1 + attempt)))
                 continue
