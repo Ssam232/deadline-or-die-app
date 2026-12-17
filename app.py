@@ -3929,7 +3929,8 @@ def render_qualify_form(state: dict) -> None:
     for t in sorted([t for t in state["tasks"] if t["status"] == "open" and t.get("mission_day") != today.isoformat()
                      and not ((t.get("block") or {}).get("date", "") > today.isoformat())], key=lambda t: t["deadline"]):
         k = f"t:{t['id']}"
-        opts[k] = (f"{_rel_day(parse_dt(t['deadline']), today, dated=True)} · {t['title']} · "
+        ttl_ = t["title"] if len(t["title"]) <= 44 else t["title"][:42].rstrip(" ,(·+") + "…"  # one line per pill
+        opts[k] = (f"{_rel_day(parse_dt(t['deadline']), today, dated=True)} · {ttl_} · "
                    f"{min_label(t.get('minutes') or 30)}", t)  # due date first: they're in date order
         groups["t"].append(k)
         if parse_dt(t["deadline"]).date() <= today:
