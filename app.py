@@ -4053,7 +4053,8 @@ def render_qualify_form(state: dict) -> None:
     s_chip, d_chip = st.session_state.get(sk, "30m"), st.session_state.get(dk, "9 PM")
     s_lbl = ("now" if s_chip == "Now" else f"in {s_chip}" if s_chip in START_CHIPS and START_CHIPS[s_chip] else "at a set time")
     c1, c2 = st.columns([1.3, 2], vertical_alignment="center")
-    with c1.popover(f"🕐 Start {s_lbl} · done by {d_chip}", use_container_width=True):
+    with c1.popover(f"🕐 {s_lbl} · by {d_chip}", help=f"Start {s_lbl}, done by {d_chip}. Tap to change.",
+                    use_container_width=True):  # short, so it stays one line beside Lock in
         start_dt = start_picker(f"q_start{fk}", default="30m")
         due_t = due_picker(f"q_due{fk}")
     verb = "➕ Add to today" if qualified_ else "🚦 Lock in"
