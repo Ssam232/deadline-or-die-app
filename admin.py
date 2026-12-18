@@ -280,10 +280,8 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
             if v.get("cancelled") or v.get("kind") != str(cmd.get("kind") or "holiday"):
                 continue
             if v["start"] <= today <= v["end"]:
-                if v["start"] == today:
-                    v["cancelled"] = True
-                else:
-                    v["end"] = (now.date() - timedelta(days=1)).isoformat()
+                import daily
+                daily.end_days_off(v, now.date())  # stops after today: today stays off, qualifying is back tomorrow
                 out["old"] = {"vacations": before}
                 out["summary"] = f"holiday ended: it now runs {v['start']} to {v['end']}{' (cancelled)' if v.get('cancelled') else ''}"
                 return out
@@ -484,10 +482,25 @@ def read_page(n: Notion, page_id: str) -> dict:
     return out
 
 
+def _chunks(txt: str, cap_chars: int) -> list[dict]:
+    """Rich-text pieces of at most 2000 UTF-16 units each (Notion's limit counts emoji as 2, so 2000 characters of a
+    result with emoji in it used to be refused), at most 100 pieces, no more than cap_chars characters in all."""
+    out, cur, n = [], [], 0
+    for ch in txt[:cap_chars]:
+        w = 2 if ord(ch) > 0xFFFF else 1
+        if n + w > 2000:
+            out.append("".join(cur))
+            cur, n = [], 0
+        cur.append(ch)
+        n += w
+    if cur:
+        out.append("".join(cur))
+    return [{"type": "text", "text": {"content": c}} for c in out[:100]]
+
+
 def _code(obj: dict) -> dict:
     txt = json.dumps({k: v for k, v in obj.items() if k != "block"}, ensure_ascii=False, default=str)
-    return {"rich_text": [{"type": "text", "text": {"content": txt[i:i + 2000]}} for i in range(0, min(len(txt), 18000), 2000)],
-            "language": "json"}
+    return {"rich_text": _chunks(txt, 18000), "language": "json"}
 
 
 def enqueue(n: Notion, page_id: str, cmds: list[dict], by: str, now: datetime) -> list[dict]:
@@ -526,8 +539,7 @@ def write_result(n: Notion, page_id: str, info: dict | None, header: str, obj) -
     """Put the Admin workflow's result on the Admin page: one code block, "ADMIN RESULT · <header>" then the JSON,
     replaced on every run (chat reads it there; the public Action log only says it was written)."""
     txt = f"{RESULT_MARK} · {header}\n" + json.dumps(obj, ensure_ascii=False, default=str, indent=1)
-    code = {"rich_text": [{"type": "text", "text": {"content": txt[i:i + 2000]}} for i in range(0, min(len(txt), 200000), 2000)],
-            "language": "json"}
+    code = {"rich_text": _chunks(txt, 190000), "language": "json"}
     blk = (info or {}).get("result_block")
     if blk:
         try:
