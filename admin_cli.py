@@ -14,7 +14,11 @@ Modes
   process  applies anything already queued, if the app is quiet (the nagger does this every run too)
   force    like run, but applies even if the app looks active (only when you know no tab is open)
 
-Output: one line "ADMIN-RESULT <json>" that Claude reads back from the run's log.
+Output: the result goes to the 🛠️ Deadline or Die — Admin page in Notion, as one code block that starts
+"ADMIN RESULT · run <run id> · <mode> · <time>" (replaced each run). The repo is public, so its Action logs are too:
+the log only says "ADMIN-RESULT written to Notion (run <id>, ok|error)" and never shows game data.
+Mode and commands are read from the run's event file, not the environment, because a step's env shows in the log.
+To keep the commands themselves out of GitHub, queue them as code blocks on the Admin page and run mode "process".
 """
 from __future__ import annotations
 
@@ -29,14 +33,40 @@ from notion_store import Notion, ensure_workspace, load_json
 from tzfix import TZ
 
 
+_SINK: dict = {}  # set once the Notion page is known: {"n", "page", "info", "mode"}
+
+
 def emit(obj) -> None:
-    print("ADMIN-RESULT " + json.dumps(obj, ensure_ascii=False, default=str))
+    """Write the result to the Admin page in Notion; the public log gets one bare line."""
+    run = os.getenv("GITHUB_RUN_ID") or "local"
+    ok = not (isinstance(obj, dict) and obj.get("error"))
+    if not _SINK:  # no Notion yet (bad input or missing secrets): these errors hold no game data
+        print(f"ADMIN-RESULT not written to Notion (run {run}): " + (str(obj.get("error"))[:200] if isinstance(obj, dict) else "error"))
+        return
+    try:
+        A.write_result(_SINK["n"], _SINK["page"], _SINK["info"],
+                       f"run {run} · {_SINK['mode']} · {datetime.now(TZ).isoformat(timespec='seconds')}", obj)
+        print(f"ADMIN-RESULT written to Notion (run {run}, {'ok' if ok else 'error'})")
+    except Exception as e:  # noqa: BLE001  never print the result or Notion's reply here
+        print(f"ADMIN-RESULT not written to Notion (run {run}): {type(e).__name__}")
+
+
+def _inputs() -> tuple[str, str]:
+    """(mode, commands) from the dispatch event file; env vars for local runs."""
+    p = os.getenv("GITHUB_EVENT_PATH")
+    if p and os.path.exists(p):
+        try:
+            ins = (json.load(open(p)).get("inputs") or {})
+            return str(ins.get("mode") or "status"), str(ins.get("commands") or "")
+        except (ValueError, OSError):
+            pass
+    return os.getenv("ADMIN_MODE") or "status", os.getenv("ADMIN_COMMANDS") or ""
 
 
 def main() -> int:
     sys.stdout.reconfigure(line_buffering=True)
-    mode = (os.getenv("ADMIN_MODE") or "status").strip().lower()
-    raw = (os.getenv("ADMIN_COMMANDS") or "").strip()
+    mode, raw = _inputs()
+    mode, raw = mode.strip().lower(), raw.strip()
     try:
         cmds = json.loads(raw) if raw else []
         cmds = [cmds] if isinstance(cmds, dict) else cmds
@@ -54,6 +84,7 @@ def main() -> int:
     save = load_json(n, ids["save_page"]) or {}
     page = A.ensure_page(n, parent)
     info = A.read_page(n, page)
+    _SINK.update(n=n, page=page, info=info, mode=mode)
 
     if mode == "status":
         emit({"mode": mode, "status": A.status(save, now, TZ, info),
@@ -82,4 +113,9 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as e:  # noqa: BLE001  a traceback could quote game data into the public log
+        emit({"error": f"{type(e).__name__}: {e}"[:600]})
+        print(f"Admin run failed: {type(e).__name__}")
+        sys.exit(1)

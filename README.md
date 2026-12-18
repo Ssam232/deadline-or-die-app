@@ -294,6 +294,12 @@ page in Notion: that's the audit log. The page also shows the app's last check-i
 
 Modes: `status` (read only), `dry` (try on a copy), `run`, `process`, `force` (apply even if the app looks active).
 
+**Where results go:** the repo is public, so its Action logs are public too. The Admin workflow writes each run's result
+to the Admin page in Notion, as one code block starting `ADMIN RESULT · run <run id> · <mode> · <time>` (replaced every
+run), and the log only says `ADMIN-RESULT written to Notion (run <id>, ok|error)`. Read the result from that block,
+matching the run id. Commands passed as workflow inputs are read from the run's event file (not shown in the log),
+but to keep them out of GitHub entirely, add them as code blocks on the Admin page and run mode `process`.
+
 | op | fields | does |
 |---|---|---|
 | `complete` | `task`, `note` | finishes an open task, pays its listed reward + XP, streak +1 (no pit crate) |
