@@ -14,6 +14,8 @@ on:
 concurrency:
   group: admin
   cancel-in-progress: false
+permissions:
+  contents: read   # reads the repo only; the run writes to Notion and ntfy with its own secrets
 jobs:
   admin:
     runs-on: ubuntu-latest

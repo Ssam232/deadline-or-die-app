@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import copy
 import hashlib
+import hmac
 import html
 import zlib
 import io
@@ -9379,6 +9380,12 @@ def _keeper(set_: str | None = None, clear: bool = False):
         return None
 
 
+@st.cache_resource
+def _pw_fails() -> list:
+    """Times of recent wrong password tries, shared by every session in this server process."""
+    return []
+
+
 if _pw:
     _tok = remember_key(_pw)
     if not st.session_state.get("_authed"):
@@ -9408,10 +9415,18 @@ if _pw:
             box = st.container()
         entered = box.text_input("Password", type="password")
         if entered:
-            if hashlib.sha256(entered.encode()).digest() == hashlib.sha256(_pw.encode()).digest():
+            # brute-force brake: wrong tries are counted across every visitor (one list per server process), and
+            # after 8 in 10 minutes the box stops checking until the oldest ages out; each wrong try also waits 1 s
+            _fails = _pw_fails(); _now = time.time()
+            _fails[:] = [x for x in _fails if _now - x < 600]
+            if len(_fails) >= 8:
+                st.error(f"Too many wrong tries. Try again in about {int((600 - (_now - _fails[0])) // 60) + 1} min.")
+                st.stop()
+            if hmac.compare_digest(hashlib.sha256(entered.encode()).digest(), hashlib.sha256(_pw.encode()).digest()):
                 st.session_state["_authed"] = True
                 st.session_state["_persist"] = True
                 st.rerun()
+            _fails.append(_now); time.sleep(1)
             st.error("Wrong password.")
         st.stop()
     if st.session_state.get("_persist"):  # write the key into this browser, then stop asking

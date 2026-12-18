@@ -6,6 +6,8 @@ on:
 concurrency:
   group: nag
   cancel-in-progress: false
+permissions:
+  contents: read   # reads the repo only; the run writes to Notion and ntfy with its own secrets
 jobs:
   nag:
     runs-on: ubuntu-latest
