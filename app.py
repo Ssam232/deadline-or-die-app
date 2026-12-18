@@ -94,6 +94,7 @@ import journal_notion as JN
 import quickparse as Q
 import raceviz as RV
 import seasons as SE
+import hooks as HK  # 🎮 five payout hooks (sprint Dec 18)
 import lounge as L
 import valuation as V
 import zotero as Z
@@ -2157,7 +2158,9 @@ def compute_reward(state: dict, t: dict, at: datetime) -> tuple[int, str]:
     pr_ = float(t.get("prorate") or 1.0)  # timer under target as proof: pays its share
     am_ = float(t.get("time_mult") or 1.0)  # ⏳ the actual time you entered
     tb_ = TURBO_MULT if turbo_on(state, t.get("goal_id")) else 1.0  # ⚡ you invested in this goal
-    total = int(round(base * (1 + early + danger) * streak_mult * ext_cut * guard * dbl * pm_ * pr_ * am_ * tb_))
+    hk_add, hk_parts = HK.bonus(state, t, at)  # 🎮 comeback / pole / hat-trick / clean sheet
+    lap = HK.lap_record(state, at)  # 🏆 beat your best week: flat coins, once a week
+    total = int(round(base * (1 + early + danger + hk_add) * streak_mult * ext_cut * guard * dbl * pm_ * pr_ * am_ * tb_)) + lap
     parts = [f"base {base}"] + guard_why + (["×2 ⚡ token"] if used_token else ["×2 ⚡ double"] if dbl == 2 else [])
     if early:
         parts.append(f"+{int(early * 100)}% early")
@@ -2175,6 +2178,9 @@ def compute_reward(state: dict, t: dict, at: datetime) -> tuple[int, str]:
         parts.append(f"×{am_:.2f} ⏳ took {t.get('actual_min')} of {t.get('minutes')} min")
     if tb_ > 1:
         parts.append(f"×{tb_:.2f} ⚡ turbo")
+    parts += hk_parts
+    if lap:
+        parts.append(f"+{lap} 🏆 lap record")
     return total, ", ".join(parts)
 
 
