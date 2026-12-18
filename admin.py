@@ -26,6 +26,7 @@ from notion_store import Notion, NotionError, clean_id, plain, rt
 ADMIN_PAGE_TITLE = "🛠️ Deadline or Die — Admin"
 HEARTBEAT_MARK = "APP HEARTBEAT"
 NAGGER_MARK = "NAGGER HEALTH"
+RESULT_MARK = "ADMIN RESULT"   # the Admin workflow's last result (the repo is public, so its Action log must stay bare)
 COLD_MIN = 20          # minutes without an app save or heartbeat before anyone but the app may write the save
 REV_JUMP = 10          # an outside write lands well above any copy an open tab could still be holding
 KEEP_LOG = 60          # applied/rejected command blocks kept on the page as the audit log
@@ -455,7 +456,7 @@ def ensure_page(n: Notion, parent: str) -> str:
 
 def read_page(n: Notion, page_id: str) -> dict:
     """{"heartbeat": {...}|None, "nagger": {...}|None, "commands": [cmd + {"block": id}], "blocks": {...}}"""
-    out = {"heartbeat": None, "nagger": None, "commands": [], "hb_block": None, "nag_block": None}
+    out = {"heartbeat": None, "nagger": None, "commands": [], "hb_block": None, "nag_block": None, "result_block": None}
     for b in n.children(page_id):
         t = b.get("type")
         if t == "callout":
@@ -469,6 +470,9 @@ def read_page(n: Notion, page_id: str) -> dict:
                     except ValueError:
                         out[key] = None
         elif t == "code":
+            if plain(b["code"]["rich_text"]).startswith(RESULT_MARK):
+                out["result_block"] = b["id"]
+                continue
             try:
                 c = json.loads(plain(b["code"]["rich_text"]))
             except ValueError:
@@ -516,6 +520,22 @@ def prune(n: Notion, info: dict) -> int:
         except NotionError:
             pass
     return gone
+
+
+def write_result(n: Notion, page_id: str, info: dict | None, header: str, obj) -> None:
+    """Put the Admin workflow's result on the Admin page: one code block, "ADMIN RESULT · <header>" then the JSON,
+    replaced on every run (chat reads it there; the public Action log only says it was written)."""
+    txt = f"{RESULT_MARK} · {header}\n" + json.dumps(obj, ensure_ascii=False, default=str, indent=1)
+    code = {"rich_text": [{"type": "text", "text": {"content": txt[i:i + 2000]}} for i in range(0, min(len(txt), 200000), 2000)],
+            "language": "json"}
+    blk = (info or {}).get("result_block")
+    if blk:
+        try:
+            n.req("PATCH", f"/blocks/{blk}", json={"code": code})
+            return
+        except NotionError:
+            pass  # deleted by hand: add a new one
+    n.req("PATCH", f"/blocks/{page_id}/children", json={"children": [{"object": "block", "type": "code", "code": code}]})
 
 
 def beat(n: Notion, page_id: str, info: dict, key: str, data: dict) -> None:

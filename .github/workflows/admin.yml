@@ -14,6 +14,8 @@ on:
 concurrency:
   group: admin
   cancel-in-progress: false
+permissions:
+  contents: read   # reads the repo only; the run writes to Notion and ntfy with its own secrets
 jobs:
   admin:
     runs-on: ubuntu-latest
@@ -29,5 +31,4 @@ jobs:
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           NOTION_PARENT_PAGE: ${{ secrets.NOTION_PARENT_PAGE }}
           DOD_TZ: America/Edmonton
-          ADMIN_MODE: ${{ inputs.mode }}
-          ADMIN_COMMANDS: ${{ inputs.commands }}
+          # mode and commands are read from the event file, not env (a step's env is printed in the public log)

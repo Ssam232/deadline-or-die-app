@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import copy
 import hashlib
+import hmac
 import html
 import zlib
 import io
@@ -94,6 +95,7 @@ import journal_notion as JN
 import quickparse as Q
 import raceviz as RV
 import seasons as SE
+import hooks as HK  # 🎮 five payout hooks (sprint Dec 18)
 import lounge as L
 import valuation as V
 import zotero as Z
@@ -2157,7 +2159,9 @@ def compute_reward(state: dict, t: dict, at: datetime) -> tuple[int, str]:
     pr_ = float(t.get("prorate") or 1.0)  # timer under target as proof: pays its share
     am_ = float(t.get("time_mult") or 1.0)  # ⏳ the actual time you entered
     tb_ = TURBO_MULT if turbo_on(state, t.get("goal_id")) else 1.0  # ⚡ you invested in this goal
-    total = int(round(base * (1 + early + danger) * streak_mult * ext_cut * guard * dbl * pm_ * pr_ * am_ * tb_))
+    hk_add, hk_parts = HK.bonus(state, t, at)  # 🎮 comeback / pole / hat-trick / clean sheet
+    lap = HK.lap_record(state, at)  # 🏆 beat your best week: flat coins, once a week
+    total = int(round(base * (1 + early + danger + hk_add) * streak_mult * ext_cut * guard * dbl * pm_ * pr_ * am_ * tb_)) + lap
     parts = [f"base {base}"] + guard_why + (["×2 ⚡ token"] if used_token else ["×2 ⚡ double"] if dbl == 2 else [])
     if early:
         parts.append(f"+{int(early * 100)}% early")
@@ -2175,6 +2179,9 @@ def compute_reward(state: dict, t: dict, at: datetime) -> tuple[int, str]:
         parts.append(f"×{am_:.2f} ⏳ took {t.get('actual_min')} of {t.get('minutes')} min")
     if tb_ > 1:
         parts.append(f"×{tb_:.2f} ⚡ turbo")
+    parts += hk_parts
+    if lap:
+        parts.append(f"+{lap} 🏆 lap record")
     return total, ", ".join(parts)
 
 
@@ -9373,6 +9380,12 @@ def _keeper(set_: str | None = None, clear: bool = False):
         return None
 
 
+@st.cache_resource
+def _pw_fails() -> list:
+    """Times of recent wrong password tries, shared by every session in this server process."""
+    return []
+
+
 if _pw:
     _tok = remember_key(_pw)
     if not st.session_state.get("_authed"):
@@ -9402,10 +9415,18 @@ if _pw:
             box = st.container()
         entered = box.text_input("Password", type="password")
         if entered:
-            if hashlib.sha256(entered.encode()).digest() == hashlib.sha256(_pw.encode()).digest():
+            # brute-force brake: wrong tries are counted across every visitor (one list per server process), and
+            # after 8 in 10 minutes the box stops checking until the oldest ages out; each wrong try also waits 1 s
+            _fails = _pw_fails(); _now = time.time()
+            _fails[:] = [x for x in _fails if _now - x < 600]
+            if len(_fails) >= 8:
+                st.error(f"Too many wrong tries. Try again in about {int((600 - (_now - _fails[0])) // 60) + 1} min.")
+                st.stop()
+            if hmac.compare_digest(hashlib.sha256(entered.encode()).digest(), hashlib.sha256(_pw.encode()).digest()):
                 st.session_state["_authed"] = True
                 st.session_state["_persist"] = True
                 st.rerun()
+            _fails.append(_now); time.sleep(1)
             st.error("Wrong password.")
         st.stop()
     if st.session_state.get("_persist"):  # write the key into this browser, then stop asking

@@ -621,7 +621,7 @@ def main() -> int:
         return 1
     sent = run(Notion(os.environ["NOTION_TOKEN"]), os.environ["NOTION_PARENT_PAGE"], os.environ["NTFY_TOPIC"],
                os.getenv("APP_URL") or None)  # (run() falls back to the address the app saved)
-    print(f"Sent {len(sent)} push(es): {sent}")
+    print(f"Sent {len(sent)} push(es)")  # count only: the repo is public, so its Action logs are too (no task names)
     return 0
 
 
