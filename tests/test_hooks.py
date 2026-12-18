@@ -33,6 +33,20 @@ def test_comeback_once_per_dnf():
     assert add == 0
 
 
+def test_comeback_not_on_the_dnf_itself():
+    at = datetime(2026, 12, 18, 15, 0, tzinfo=TZ)
+    f1 = dict(id="f1", status="failed", failed_at=(at - timedelta(hours=3)).isoformat(), difficulty="Quick")
+    assert HK.bonus({"tasks": [f1]}, f1, at)[0] == 0
+
+
+def test_late_night_finish_counts_for_the_day_before():
+    at = datetime(2026, 12, 18, 9, 30, tzinfo=TZ)
+    st = {"settings": {"day_end": 2},  # day ends at 2 AM
+          "tasks": [done(1, datetime(2026, 12, 18, 0, 45, tzinfo=TZ))]}  # 12:45 AM: still Thursday
+    add, parts = HK.bonus(st, {"id": "x", "difficulty": "Quick"}, at)
+    assert abs(add - HK.POLE) < 1e-9, parts
+
+
 def test_clean_sheet():
     at = datetime(2026, 12, 18, 15, 0, tzinfo=TZ)
     st = {"tasks": [done(1, at - timedelta(hours=5))]}

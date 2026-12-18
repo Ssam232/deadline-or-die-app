@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+import daily  # 🌙 the game day: a 1 AM finish still counts for the day before
+
 COMEBACK = 0.30
 POLE = 0.15
 POLE_HOUR = 10
@@ -56,12 +58,15 @@ def bonus(state: dict, t: dict, at: datetime) -> tuple[float, list[str]]:
     hk = state.setdefault("hooks", {})
     add, parts = 0.0, []
     others = [(x, d) for x, d in _finishes(state, tz) if x is not t and x.get("id") != t.get("id")]
-    today = [d for _, d in others if d.date() == at.date()]
+    gd = daily.gday(state, at)
+    today = [d for _, d in others if daily.gday(state, d) == gd]
 
     # 1. Comeback Kid
     used = set(hk.get("comeback_used", []))
     for x in state.get("tasks", []):
         f = _dt(x.get("failed_at"), tz)
+        if x is t or x.get("id") == t.get("id"):  # redeeming the DNF itself isn't a comeback
+            continue
         if x.get("status") == "failed" and f and timedelta(0) <= at - f <= timedelta(hours=24) and x.get("id") not in used:
             add += COMEBACK
             parts.append(f"+{int(COMEBACK * 100)}% 🔁 comeback")
