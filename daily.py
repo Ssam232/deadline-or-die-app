@@ -295,19 +295,32 @@ def book_vacation(save: dict, start: date, end: date, today: date, kind: str = "
     return True, f"{icon} booked: {start:%a %b} {start.day} to {end:%a %b} {end.day} ({need} day{'s' * (need != 1)})."
 
 
+def end_days_off(v: dict, today: date) -> str:
+    """End one booking of days off. One that's running stops AFTER today: today keeps its days-off rules, so turning
+    it off mid-day (even after qualifying closed) never charges today; qualifying is back tomorrow. One that hasn't
+    started is cancelled (its days go back to the allowance)."""
+    t = today.isoformat()
+    what = "Holiday" if v.get("kind") == "holiday" else "Vacation"
+    if v.get("cancelled") or v["end"] < t:
+        return ""
+    if v["start"] > t:
+        v["cancelled"] = True
+        return f"Cancelled; those days are back{' in your allowance' * (what == 'Vacation')}."
+    if v["end"] == t:
+        return f"🏁 Your {what.lower()} already ends today. Qualifying is back tomorrow."
+    v["end"] = t
+    return f"🏁 {what} ends after today: today still counts as a day off, qualifying is back tomorrow."
+
+
 def end_vacation_today(save: dict, today: date) -> str:
-    """Back early: the vacation stops after yesterday; unused days return to the allowance."""
+    """Back early: the days off that are running stop after today (today stays off, so ending them after qualifying
+    closed can't fine you); with nothing running, the next booking is cancelled. Unused days return to the allowance."""
     for v in save.get("vacations", []):
         if not v.get("cancelled") and v["start"] <= today.isoformat() <= v["end"]:
-            if v["start"] == today.isoformat():
-                v["cancelled"] = True
-            else:
-                v["end"] = (today - timedelta(days=1)).isoformat()
-            return "🏁 Welcome back: today counts again."
+            return end_days_off(v, today)
     for v in save.get("vacations", []):  # one that hasn't started: cancel it
         if not v.get("cancelled") and v["start"] > today.isoformat():
-            v["cancelled"] = True
-            return "Cancelled; those days are back in your allowance."
+            return end_days_off(v, today)
     return ""
 
 

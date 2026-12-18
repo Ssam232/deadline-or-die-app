@@ -3803,13 +3803,21 @@ def _qi(x) -> list:
     return x
 
 
+def _block_wins(picked: list, opts: dict, sl_new: list) -> list:
+    """A task with a 🎯 focus block isn't also a rider: its minutes count once, as the block."""
+    blk = {t_["id"] for t_, _m, _n in sl_new}
+    return [k for k in picked if not (k[:2] in ("t:", "g:") and opts[k][1].get("id") in blk)]
+
+
 def _slice_picker(state: dict, today, picked: list, opts: dict, fk, where=None) -> list:
     """🎯 Focus block ('60 min on the thesis chapter today'): the main way to qualify. It counts toward the hour, the
     task's own deadline stays put, and the focus timer is what finishes it, so it works for jobs that take more than a
     day. Drawn in `where` (the top of the form). Returns the queued blocks as [(task, minutes, next step)]."""
-    taken = {opts[k][1]["id"] for k in picked if k[:2] in ("t:", "g:")}
+    # Every open task can be a block, also one ticked under "More for today" (tasks due today are ticked there by
+    # default, which used to hide them from this list). A block on a ticked task takes it out of the riders, see
+    # _block_wins().
     have = {sl["tid"]: sl["min"] for sl in daily.slices(state, today)}
-    cands = RK.rank([t for t in state["tasks"] if t["status"] == "open" and t["id"] not in taken
+    cands = RK.rank([t for t in state["tasks"] if t["status"] == "open"
                      and not t["title"].startswith("🚨")], "prio", now())[:40]  # what matters most first (rank.py)
     taken_d = {opts[k][1]["id"] for k in picked if k.startswith("d:")}
     cands += [{"id": f"todo:{d_['id']}", "title": d_["title"], "_todo": d_, "next_step": d_.get("next_step", "")}
@@ -4048,6 +4056,7 @@ def render_qualify_form(state: dict) -> None:
                                         help="Leave it unpicked for an honest estimate (inbox/email = 10 min)")
             add_ = c3.form_submit_button("＋ Add", use_container_width=True, help="Or press Enter")
     sl_new = _slice_picker(state, today, picked, opts, fk, where=block_slot)  # 🎯 drawn at the top of the form
+    picked = _block_wins(picked, opts, sl_new)
     _q_restore(state)
     if add_ and (txt_ or "").strip():
         _q_put(txt_, TIME_CHIPS.get(min_) if min_ else None, state)
@@ -4659,14 +4668,19 @@ def render_vacation(state: dict) -> None:
                    f"back). **{left}** of {daily.VACATION_DAYS_A_YEAR} vacation days left for {today.year}. A holiday can "
                    f"start today if qualifying hasn't closed; a vacation needs a day's notice.")
         cur = [v for v in daily.vacations(state) if not v.get("cancelled") and v["end"] >= today.isoformat()]
-        for v in cur:
+        for i_, v in enumerate(cur):
             s_, e_ = date.fromisoformat(v["start"]), date.fromisoformat(v["end"])
-            st.markdown(f"• {'🎄' if v.get('kind') == 'holiday' else '🏖️'} {'**Now:** ' if s_ <= today else ''}"
-                        f"{s_:%a %b} {s_.day} → {e_:%a %b} {e_.day} ({(e_ - s_).days + 1} days)")
-        if cur and st.button("🏁 I'm back / cancel the next one", key="vac_end"):
-            flash(daily.end_vacation_today(state, today))
-            save_state(state)
-            st.rerun()
+            now_ = s_ <= today
+            c1_, c2_ = st.columns([4, 1.4], vertical_alignment="center")
+            c1_.markdown(f"• {'🎄' if v.get('kind') == 'holiday' else '🏖️'} {'**Now:** ' if now_ else ''}"
+                         f"{s_:%a %b} {s_.day} → {e_:%a %b} {e_.day} ({(e_ - s_).days + 1} days)")
+            # ending one that's running keeps today off: qualifying comes back tomorrow, never a fine for today
+            if c2_.button("🏁 End after today" if now_ else "✕ Cancel", key=f"vac_end_{i_}", use_container_width=True,
+                          disabled=now_ and e_ == today,
+                          help="Today stays a day off; qualifying is back tomorrow." if now_ else None):
+                flash(daily.end_days_off(v, today))
+                save_state(state)
+                st.rerun()
         with st.form("vac_book", border=False):
             kind_ = st.segmented_control("Kind", ["🎄 Holiday", "🏖️ Vacation"], default="🎄 Holiday", key="vac_kind")
             rng = st.date_input("Days off", value=(today + timedelta(days=1), today + timedelta(days=3)),
@@ -5546,7 +5560,14 @@ def mission_sorted(state: dict, m: list[dict], d: date | None = None) -> list[di
 def _next_up(state: dict, stt: dict) -> dict | None:
     """The one thing to do now: the first open item in your mission order."""
     m = mission_sorted(state, [t for t in stt["mission"] if t["status"] == "open"])
-    return m[0] if m else None
+    if m:
+        return m[0]
+    d = daily.gday(state, now())  # 🎯 a focus block still short of its minutes is planned work too: the mission
+    for sl in daily.slices(state, d):  # isn't complete while one is open (it used to say "Mission complete" at 0/1)
+        t = next((x for x in state["tasks"] if x["id"] == sl["tid"] and x["status"] == "open"), None)
+        if t and not daily.slice_done(state, sl, d):
+            return t
+    return None
 
 
 def _mv(state: dict, tid: str, step: int) -> None:
