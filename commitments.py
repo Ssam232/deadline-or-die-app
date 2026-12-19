@@ -21,6 +21,16 @@ Proof by pin: with a pin dropped at the venue, the phone's location is compared 
 distance is kept, never your coordinates. No pin, or no location: a photo works. Cancelling 3+ h ahead with a reason
 is free (3 a month); later than that costs half. A flake (no check-in, no notice) costs and resets the streak.
 Everything that costs or pays scales with your level factor, so it never gets easier the better you get.
+
+🔗 Links (optional, any kind; the to-do link is for quotas):
+  goal_id   🗺️  the commitment belongs to a goal: its sessions show on the goal card, and a session task made from
+               the to-do link (below) is filed under that goal.
+  todo      📝  "put it on my to-do list on session days": on an allowed day while the week still needs visits, a
+               to-do "🎯 <name>" appears (length = the stay). It's a normal to-do, so it's offered when you qualify
+               and can be a focus block or a task. Finishing it (ticking it, finishing the task, or the focus block's
+               timer) counts that day's visit by itself. Left undone as a to-do (or a focus block, which goes back to
+               the to-do list), it just leaves at the end of the day: the quota settles the week as usual, so a skipped
+               session doesn't cost twice. (Made into a task due tonight, it's a task like any other.)
 """
 from __future__ import annotations
 
@@ -69,11 +79,17 @@ def get(save: dict, cid: str) -> dict | None:
 
 
 def add(save: dict, name: str, kind: str, stakes: str, now: datetime, *, days=None, time="19:00", minutes=90,
-        on=None, per_week=3, stay=STAY_DEFAULT, travel=20) -> dict:
+        on=None, per_week=3, stay=STAY_DEFAULT, travel=20, proof_=None, goal_id=None, todo=False) -> dict:
     c = {"id": uuid.uuid4().hex[:10], "name": name.strip()[:60], "kind": kind, "stakes": stakes,
          "days": sorted(days or ([0, 1, 2, 3, 4] if kind == "quota" else [])), "time": time, "minutes": int(minutes),
          "date": on.isoformat() if on else None, "per_week": int(per_week), "stay": int(stay), "travel": int(travel),
          "pin": None, "radius": PIN_RADIUS_M, "active": True, "created": now.isoformat(), "streak": 0, "best": 0}
+    if proof_ in PROOF:
+        c["proof"] = proof_
+    if goal_id:
+        c["goal_id"] = goal_id
+    if todo and kind == "quota":
+        c["todo"] = True
     items(save, False).append(c)
     return c
 
@@ -380,3 +396,156 @@ def rate(save: dict, c: dict, today: date, weeks: int = 8) -> tuple[int, int]:
         elif r.get("status") == "flaked":
             tot += 1
     return got, tot
+
+
+# ─────────────── 🔗 links: a goal, and the to-do on session days ───────────────
+TODO_MARK = "🎯 "
+
+
+def goal_of(save: dict, c: dict) -> dict | None:
+    gid = c.get("goal_id")
+    return next((g for g in save.get("goals", []) if g.get("id") == gid), None) if gid else None
+
+
+def link_label(save: dict, c: dict) -> str:
+    """"🗺️ GAC · 📝 to-do on session days", or "" with no links."""
+    parts = []
+    g = goal_of(save, c)
+    if g:
+        parts.append(f"🗺️ {g.get('title', '')[:40]}")
+    elif c.get("goal_id"):
+        parts.append("🗺️ (goal gone)")
+    if c.get("todo") and c.get("kind") == "quota":
+        parts.append("📝 to-do on session days")
+    return " · ".join(parts)
+
+
+def sessions(save: dict, c: dict) -> int:
+    """Visits / check-ins ever counted for c (for the goal card)."""
+    pre = c["id"] + "|"
+    return sum(1 for k, r in save.get("attendance", {}).items()
+               if k.startswith(pre) and r.get("status") in ("attended", "late", "visit"))
+
+
+def for_goal(save: dict, gid: str) -> list[dict]:
+    return [c for c in items(save) if c.get("goal_id") == gid]
+
+
+def _linked_cid(x: dict) -> tuple[str | None, str | None]:
+    """(commitment id, day) a to-do or task stands for, or (None, None)."""
+    src = x if x.get("commit_id") else (x.get("from_todo") or {})
+    return src.get("commit_id"), src.get("commit_day")
+
+
+def _count_visit(save: dict, c: dict, d: date, at: datetime, how: str, bank, lf: float, src: str) -> str | None:
+    """Count a quota visit for day d (paid like a tap-out). None if that day already has one."""
+    if (rec(save, c["id"], d) or {}).get("status") == "visit":
+        return None
+    pay = round(STAKES[c["stakes"]]["pay"] * lf)
+    _set(save, c["id"], d, status="visit", at=at.isoformat(), out=at.isoformat(), how=how, src=src, paid=pay)
+    bank(save, pay, f"📍 {c['name']} visit")
+    done, target, _, _ = quota_week(save, c, d)
+    return f"📍 **{c['name']}** counted from your {how} ({done}/{target} this week). +{pay}"
+
+
+def sync_links(save: dict, now: datetime, bank, lf: float, today: date | None = None) -> list[str]:
+    """🔗 Run with the other settles. (1) Linked to-dos you ticked, and tasks / focus blocks made from them that you
+    finished, count that day's quota visit. (2) Session tasks get the commitment's goal. (3) Today's to-do appears on
+    an allowed day while the week still needs visits, and leaves once the day's counted, the week's met, or the day's
+    over. Returns messages."""
+    today = today or now.date()
+    msgs = []
+    by = {c["id"]: c for c in items(save, False)}
+    todos = save.setdefault("todos", [])
+    for x in list(todos) + list(save.get("tasks", [])):  # (1) finished linked work counts
+        cid, day = _linked_cid(x)
+        c = by.get(cid or "")
+        if not c or x.get("commit_counted") or c.get("kind") != "quota":
+            continue
+        is_task = "deadline" in x
+        if is_task:
+            if not x.get("goal_id") and c.get("goal_id") and x.get("status") == "open":  # (2)
+                x["goal_id"] = c["goal_id"]
+            if x.get("status") != "done":
+                continue
+            at = datetime.fromisoformat(x.get("completed_at") or now.isoformat())
+            how = "focus block" if x.get("todo_block") else "task"
+        else:
+            if not x.get("done"):
+                continue
+            at = datetime.fromisoformat(x.get("done_at") or now.isoformat())
+            how = "to-do"
+        x["commit_counted"] = True
+        d = date.fromisoformat(day) if day else at.date()
+        m = _count_visit(save, c, d, at, how, bank, lf, x.get("id", ""))
+        if m:
+            msgs.append(m)
+    keep = []
+    for x in todos:  # (3a) stale or no-longer-needed linked to-dos leave (done ones stay as the record)
+        cid, day = _linked_cid(x)
+        c = by.get(cid or "")
+        if cid and not x.get("done"):
+            need = week_need(save, c, today)[2] if c and c.get("active", True) and c.get("todo") else 0
+            counted = c and (rec(save, c["id"], today) or {}).get("status") in ("in", "visit")
+            if day != today.isoformat() or not need or counted:
+                continue
+        keep.append(x)
+    todos[:] = keep
+    for c in items(save):  # (3b) today's to-do
+        if c.get("kind") != "quota" or not c.get("todo") or paused(c, today) or _away(save, today):
+            continue
+        if c.get("days") and today.weekday() not in c["days"]:
+            continue
+        if not week_need(save, c, today)[2] or (rec(save, c["id"], today) or {}).get("status") in ("in", "visit"):
+            continue
+        have = [x for x in todos + [t for t in save.get("tasks", []) if t.get("status") in ("open", "done")]
+                if _linked_cid(x) == (c["id"], today.isoformat())]
+        if have:
+            continue
+        open_ = [x for x in todos if not x.get("done")]
+        todos.insert(len(open_), {"id": uuid.uuid4().hex[:8], "title": f"{TODO_MARK}{c['name']}",
+                                  "minutes": int(c.get("stay") or 0) or 45, "created": now.isoformat(),
+                                  "commit_id": c["id"], "commit_day": today.isoformat()})
+    return msgs
+
+
+def week_need(save: dict, c: dict, d: date) -> tuple[int, int, int, int]:
+    """(done, target after 🏖️/⏸️ days off, still needed, allowed days left incl. today that aren't days off), matching
+    how settle() judges the week."""
+    done, target, s, e = quota_week(save, c, d)
+    off = sum(1 for i in range(7) if _away(save, s + timedelta(days=i)) or paused(c, s + timedelta(days=i)))
+    eff = max(0, target - round(target * off / 7)) if off else target
+    left = 0
+    for i in range((e - d).days + 1):
+        x = d + timedelta(days=i)
+        if (not c.get("days") or x.weekday() in c["days"]) and not _away(save, x) and not paused(c, x):
+            left += 1
+    if (rec(save, c["id"], d) or {}).get("status") == "visit" and left:
+        left -= 1
+    return done, eff, max(0, eff - done), left
+
+
+def pace_line(save: dict, c: dict, d: date) -> str:
+    """"🎯 Spellbook session 1/3 this week · 2 left, 3 days to go" (for the Pit Wall and the brief)."""
+    done, target, need, left = week_need(save, c, d)
+    allowed = not c.get("days") or d.weekday() in c["days"]
+    today = (rec(save, c["id"], d) or {}).get("status")
+    if not need:
+        tail = "✅ week done"
+    elif warming_up(c, d):
+        tail = f"🌱 warm-up week (stakes from {counts_from(c):%a %b} {counts_from(c).day})"
+    elif need > left:
+        tail = f"🔴 {need} left, only {left} day{'s' * (left != 1)} to go"
+    elif need == left:
+        tail = f"⚠️ {need} left, {left} day{'s' * (left != 1)} to go: every one counts"
+    else:
+        tail = f"{need} left · {left} days to go"
+    if today == "visit":
+        tail += " · ✅ today counted"
+    elif allowed and need and today not in ("in",) and not _away(save, d):
+        tail += " · today counts"
+    return f"🎯 {c['name']} {done}/{target} this week · {tail}"
+
+
+def pace_lines(save: dict, d: date) -> list[str]:
+    return [pace_line(save, c, d) for c in items(save) if c.get("kind") == "quota" and not paused(c, d)]
