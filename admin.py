@@ -34,8 +34,10 @@ REDEEM_WINDOW_H = 72   # same as the app
 DONE_KEEP = 200        # ids of applied commands remembered in the save (so nothing applies twice)
 
 COMMANDS = ("complete", "redeem", "cancel", "move", "rename", "coins", "xp", "streak", "holiday", "holiday_off",
-            "todo_add", "todo_done", "set", "get", "note")
-READ_ONLY = ("get", "note")
+            "todo_add", "todo_done", "set", "get", "note",
+            "commit_add", "commit_edit", "commit_pause", "commit_resume", "commit_remove", "commit_list",
+            "commit_checkin")
+READ_ONLY = ("get", "note", "commit_list")
 
 
 class Rejected(ValueError):
@@ -127,6 +129,154 @@ def _short(v, n: int = 160) -> str:
     return s if len(s) <= n else s[:n] + "…"
 
 
+# ─────────────── 📍 commitments ───────────────
+_KIND_ALIASES = {"quota": "quota", "weekly quota": "quota", "🎯": "quota", "weekly": "weekly", "every week": "weekly",
+                 "🔁": "weekly", "oneoff": "oneoff", "one-off": "oneoff", "one off": "oneoff", "📌": "oneoff"}
+_STAKE_ALIASES = {"red": "red", "🔴": "red", "yellow": "yellow", "normal": "yellow", "🟡": "yellow",
+                  "green": "green", "bonus": "green", "🟢": "green"}
+COMMIT_FIELDS = ("name", "stakes", "days", "time", "minutes", "date", "per_week", "stay", "travel", "proof", "goal",
+                 "todo", "counts")
+
+
+def find_commitment(save: dict, ref, active_only: bool = True) -> dict:
+    """By id, or by a name that matches exactly one commitment (exact first, then a case-insensitive substring)."""
+    import commitments as CM
+    ref = str(ref or "").strip()
+    if not ref:
+        raise Rejected("no commitment given")
+    pool = CM.items(save, active_only)
+    hit = [c for c in pool if c.get("id") == ref] or [c for c in pool if c.get("name", "").strip().lower() == ref.lower()] \
+        or [c for c in pool if ref.lower() in c.get("name", "").lower()]
+    if len(hit) == 1:
+        return hit[0]
+    if not hit:
+        raise Rejected(f"no {'active ' if active_only else ''}commitment matches {ref!r}")
+    raise Rejected(f"{len(hit)} commitments match {ref!r}: " + "; ".join(f"{c['id']} {c['name']}" for c in hit[:6]))
+
+
+def _days(v) -> list[int]:
+    import commitments as CM
+    if v is None:
+        return []
+    if isinstance(v, str):
+        v = [x for x in v.replace("/", ",").replace(" ", ",").split(",") if x]
+    out = []
+    for x in v:
+        if isinstance(x, bool):
+            raise Rejected(f"bad day {x!r}")
+        if isinstance(x, int):
+            if not 0 <= x <= 6:
+                raise Rejected(f"day {x} is not 0 (Mon) to 6 (Sun)")
+            out.append(x)
+            continue
+        k = str(x).strip()[:3].title()
+        if k not in CM.WD:
+            raise Rejected(f"bad day {x!r} (use Mon Tue Wed Thu Fri Sat Sun)")
+        out.append(CM.WD.index(k))
+    return sorted(set(out))
+
+
+def _goal_id(save: dict, ref) -> str | None:
+    """A goal by id or by a title that matches exactly one goal; "" or null clears the link."""
+    if ref in (None, "", False):
+        return None
+    ref = str(ref).strip()
+    gs = [g for g in save.get("goals", []) if not g.get("archived")] or save.get("goals", [])
+    hit = [g for g in gs if g.get("id") == ref] or [g for g in gs if g.get("title", "").strip().lower() == ref.lower()] \
+        or [g for g in gs if ref.lower() in g.get("title", "").lower()]
+    if len(hit) == 1:
+        return hit[0]["id"]
+    if not hit:
+        raise Rejected(f"no goal matches {ref!r}")
+    raise Rejected(f"{len(hit)} goals match {ref!r}: " + "; ".join(f"{g['id']} {g.get('title', '')[:40]}" for g in hit[:6]))
+
+
+def _int(cmd: dict, k: str, lo: int, hi: int) -> int:
+    try:
+        v = int(cmd[k])
+    except (TypeError, ValueError):
+        raise Rejected(f"{k} must be a whole number") from None
+    if not lo <= v <= hi:
+        raise Rejected(f"{k} must be {lo} to {hi}")
+    return v
+
+
+def _commit_fields(save: dict, cmd: dict, kind: str) -> dict:
+    """The commitment fields present in cmd, checked and normalised to the save's shape."""
+    import commitments as CM
+    f = {}
+    if "name" in cmd:
+        name = str(cmd.get("name") or "").strip()
+        if not name:
+            raise Rejected("name can't be empty")
+        f["name"] = name[:60]
+    if "stakes" in cmd:
+        st_ = _STAKE_ALIASES.get(str(cmd["stakes"]).strip().lower())
+        if not st_:
+            raise Rejected("stakes must be red, yellow or green")
+        f["stakes"] = st_
+    if "days" in cmd:
+        f["days"] = _days(cmd["days"])
+    if "time" in cmd:
+        try:
+            hh, mm = (int(x) for x in str(cmd["time"]).split(":"))
+            assert 0 <= hh < 24 and 0 <= mm < 60
+        except (ValueError, AssertionError):
+            raise Rejected("time must be HH:MM (24 h)") from None
+        f["time"] = f"{hh:02d}:{mm:02d}"
+    if "minutes" in cmd:
+        f["minutes"] = _int(cmd, "minutes", 15, 720)
+    if "date" in cmd:
+        try:
+            f["date"] = date.fromisoformat(str(cmd["date"])).isoformat()
+        except ValueError:
+            raise Rejected("date must be YYYY-MM-DD") from None
+    if "per_week" in cmd:
+        f["per_week"] = _int(cmd, "per_week", 1, 7)
+    if "stay" in cmd:
+        f["stay"] = _int(cmd, "stay", 0, 720)
+    if "travel" in cmd:
+        f["travel"] = _int(cmd, "travel", 0, 240)
+    if "proof" in cmd:
+        pf = {"tick": "tick", "✅": "tick", "pin": "pin", "location": "pin", "photo": "pin", "📍": "pin"}.get(
+            str(cmd["proof"]).strip().lower())
+        if not pf:
+            raise Rejected("proof must be tick or pin")
+        f["proof"] = pf
+    if "goal" in cmd:
+        f["goal_id"] = _goal_id(save, cmd["goal"])
+    for k in ("todo", "counts"):
+        if k in cmd:
+            if not isinstance(cmd[k], bool):
+                raise Rejected(f"{k} must be true or false")
+            f[k] = cmd[k]
+    if f.get("todo") and kind != "quota":
+        raise Rejected("todo (a to-do on session days) is for 🎯 weekly quotas only")
+    return f
+
+
+def _commit_check(c: dict) -> None:
+    if c["kind"] == "weekly" and not c.get("days"):
+        raise Rejected("a weekly commitment needs days")
+    if c["kind"] == "oneoff" and not c.get("date"):
+        raise Rejected("a one-off needs a date (YYYY-MM-DD)")
+    if c["kind"] == "quota" and c.get("days") and int(c.get("per_week") or 1) > len(c["days"]):
+        raise Rejected(f"{c['per_week']} a week can't fit on {len(c['days'])} allowed day(s)")
+
+
+def _commit_view(save: dict, c: dict, today: date) -> dict:
+    import commitments as CM
+    v = {"id": c["id"], "name": c["name"], "kind": c["kind"], "stakes": c["stakes"], "proof": CM.proof(c),
+         "days": [CM.WD[i] for i in c.get("days") or []], "active": c.get("active", True),
+         "warmup_until": CM.counts_from(c).isoformat() if CM.warming_up(c, today) else None,
+         "paused_until": c.get("paused_until"), "streak": c.get("streak", 0), "links": CM.link_label(save, c) or None}
+    if c["kind"] == "quota":
+        v.update(per_week=c.get("per_week"), stay=c.get("stay"), pace=CM.pace_line(save, c, today))
+    else:
+        v.update(time=c.get("time"), minutes=c.get("minutes"), date=c.get("date"))
+    return v
+
+
 # ─────────────── the commands ───────────────
 def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
     """Apply one command to `save` in place. Returns {"ok", "summary", "changed": [...], "old": {...}}.
@@ -143,6 +293,138 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
         return out
     if op == "note":
         out["summary"] = f"noted: {note}"
+        return out
+
+    if op == "commit_list":
+        import commitments as CM
+        cs = CM.items(save, not cmd.get("all"))
+        out["summary"] = _short([_commit_view(save, c, now.date()) for c in cs], 6000)
+        return out
+
+    if op == "commit_add":
+        import commitments as CM
+        kind = _KIND_ALIASES.get(str(cmd.get("kind") or "").strip().lower())
+        if not kind:
+            raise Rejected("kind must be quota, weekly or oneoff")
+        f = _commit_fields(save, cmd, kind)
+        if not f.get("name"):
+            raise Rejected("commit_add needs a name")
+        if any(c.get("name", "").strip().lower() == f["name"].lower() for c in CM.items(save)):
+            raise Rejected(f"there's already an active commitment called {f['name']!r} (use commit_edit)")
+        if "stakes" not in f:
+            raise Rejected("commit_add needs stakes (red, yellow or green)")
+        c = CM.add(save, f["name"], kind, f["stakes"], now, days=f.get("days"), time=f.get("time", "19:00"),
+                   minutes=f.get("minutes", 90), on=date.fromisoformat(f["date"]) if f.get("date") else None,
+                   per_week=f.get("per_week", 3), stay=f.get("stay", CM.STAY_DEFAULT), travel=f.get("travel", 20),
+                   proof_=f.get("proof"), goal_id=f.get("goal_id"), todo=f.get("todo", False))
+        if "counts" in f:
+            c["counts"] = f["counts"]
+        try:
+            _commit_check(c)
+        except Rejected:
+            save["commitments"].remove(c)
+            raise
+        out["changed_commitments"] = [c["id"]]
+        out["summary"] = (f"commitment added: {c['name']} ({CM.KINDS[kind]}, {CM.STAKES[c['stakes']]['label']}) · id "
+                          f"{c['id']} · stakes count from {CM.counts_from(c):%a %b} {CM.counts_from(c).day}"
+                          + (f" · {CM.link_label(save, c)}" if CM.link_label(save, c) else ""))
+        return out
+
+    if op == "commit_edit":
+        import commitments as CM
+        c = find_commitment(save, cmd.get("commitment"), active_only=not cmd.get("active"))
+        if "kind" in cmd and _KIND_ALIASES.get(str(cmd["kind"]).strip().lower()) != c["kind"]:
+            raise Rejected("a commitment's kind can't change (commit_remove it and commit_add a new one)")
+        f = _commit_fields(save, cmd, c["kind"])
+        if "active" in cmd:
+            if cmd["active"] is not True:
+                raise Rejected("active: true restores a removed commitment (use commit_remove to remove one)")
+            f["active"] = True
+        if not f:
+            raise Rejected(f"nothing to change (fields: {', '.join(COMMIT_FIELDS)}, active)")
+        if "name" in f and any(x is not c and x.get("name", "").strip().lower() == f["name"].lower()
+                               for x in CM.items(save)):
+            raise Rejected(f"there's already an active commitment called {f['name']!r}")
+        old = {k: copy.deepcopy(c.get(k)) for k in f}
+        c.update(f)
+        if c.get("goal_id") is None:
+            c.pop("goal_id", None)
+        _commit_check(c)
+        out["old"] = old
+        out["changed_commitments"] = [c["id"]]
+        out["summary"] = f"commitment {c['name']} ({c['id']}): " + "; ".join(
+            f"{k} {_short(old[k], 40)} → {_short(c.get(k), 40)}" for k in f)
+        return out
+
+    if op == "commit_checkin":
+        import commitments as CM
+        import daily
+        c = find_commitment(save, cmd.get("commitment"))
+        if not note:
+            raise Rejected("commit_checkin needs a note (what happened, e.g. 'forgot to tick it')")
+        try:
+            d = date.fromisoformat(str(cmd.get("date") or now.date().isoformat()))
+        except ValueError:
+            raise Rejected("date must be YYYY-MM-DD") from None
+        if d > now.date() or (now.date() - d).days > 7:
+            raise Rejected("a check-in can be logged for today or up to 7 days back")
+        r = CM.rec(save, c["id"], d) or {}
+        if r.get("status") in ("attended", "late", "visit"):
+            raise Rejected(f"{c['name']} already has a check-in on {d} ({r['status']})")
+        if r.get("status") and not cmd.get("force"):
+            raise Rejected(f"{c['name']} on {d} is already settled as {r['status']!r} (send force: true to replace it; "
+                           "a flake's cost is not refunded by this, use coins for that)")
+        lf = daily.level_factor(save)
+        bank = lambda sv, delta, why: _ledger(sv, delta, f"{why} (🛠️ from chat: {note})"[:120], now)  # noqa: E731
+        out["old"] = {"attendance": r or None, "coins": save.get("coins"), "streak": c.get("streak")}
+        if c["kind"] == "quota":
+            if c.get("days") and d.weekday() not in c["days"]:
+                raise Rejected(f"{c['name']} only counts on {', '.join(CM.WD[i] for i in c['days'])}")
+            if r.get("status"):
+                save["attendance"].pop(CM._key(c["id"], d), None)
+            msg = CM._count_visit(save, c, d, now, "chat", bank, lf, "admin")
+            done, target, _, _ = CM.quota_week(save, c, d)
+            out["summary"] = f"{c['name']} visit logged for {d:%a %b} {d.day} ({done}/{target} that week) · " \
+                             f"+{CM.rec(save, c['id'], d)['paid']} coins" if msg else f"{c['name']}: nothing to log"
+        else:
+            start = CM.start_on(c, d, now.tzinfo)
+            if not start:
+                raise Rejected(f"{c['name']} wasn't on {d}")
+            status_ = "late" if cmd.get("late") else "attended"
+            pay = round(CM.STAKES[c["stakes"]]["pay"] * lf * (1 if status_ == "attended" else 0.5))
+            CM._set(save, c["id"], d, status=status_, at=now.isoformat(), how="chat", dist=None, paid=pay)
+            CM._streak_after(c, status_, now)
+            bank(save, pay, f"📍 {c['name']}" + (" (late)" if status_ == "late" else ""))
+            out["summary"] = f"{c['name']} {status_} logged for {d:%a %b} {d.day} · +{pay} coins · streak {c['streak']}"
+        return out
+
+    if op == "commit_pause":
+        c = find_commitment(save, cmd.get("commitment"))
+        try:
+            until = date.fromisoformat(str(cmd.get("until") or ""))
+        except ValueError:
+            raise Rejected("commit_pause needs until: YYYY-MM-DD (the last paused day)") from None
+        if until < now.date():
+            raise Rejected(f"{until} is in the past")
+        out["old"] = {"paused_until": c.get("paused_until")}
+        c["paused_until"] = until.isoformat()
+        out["summary"] = f"⏸️ {c['name']} paused through {until:%a %b} {until.day} (no sessions, no flakes, streak kept)"
+        return out
+
+    if op == "commit_resume":
+        c = find_commitment(save, cmd.get("commitment"))
+        if not c.get("paused_until"):
+            raise Rejected(f"{c['name']} isn't paused")
+        out["old"] = {"paused_until": c.pop("paused_until")}
+        out["summary"] = f"▶️ {c['name']} is back on"
+        return out
+
+    if op == "commit_remove":
+        c = find_commitment(save, cmd.get("commitment"))
+        out["old"] = {"active": True}
+        c["active"] = False
+        out["summary"] = (f"removed {c['name']} ({c['id']}); its history stays in the stats "
+                          "(commit_edit with active: true brings it back)")
         return out
 
     if op == "complete":
@@ -411,6 +693,7 @@ def status(save: dict, now: datetime, tz, admin: dict | None = None) -> dict:
         "todos": [{"id": x["id"], "title": x["title"], "minutes": x.get("minutes")}
                   for x in save.get("todos", []) if not x.get("done")],
         "days_off": [v for v in save.get("vacations", []) if not v.get("cancelled") and v.get("end", "") >= today],
+        "commitments": [_commit_view(save, c, now.date()) for c in save.get("commitments", []) if c.get("active", True)],
         "ledger": [f"{x.get('ts', '')[5:16]} {x.get('delta'):+} {x.get('reason', '')[:60]}"
                    for x in save.get("ledger", [])[:8]],
         "admin_log": save.get("admin_log", [])[-6:],
