@@ -51,3 +51,6 @@
 {"date": "2026-12-07", "outcome": "added", "title": "Titin force in muscle cells alters lattice order, thick and thin filament protein formation", "doi": "10.1073/pnas.2209441119", "file": "2026-12-06.json", "order": "D03"}
 {"date": "2026-12-14", "outcome": "added", "title": "Small-hairpin RNA and pharmacological targeting of neutral sphingomyelinase prevent diaphragm weakness in rats with heart failure and reduced ejection fraction", "doi": "10.1152/ajplung.00516.2018", "file": "2026-12-13.json", "order": "C13"}
 {"date": "2026-12-14", "outcome": "added", "title": "Effect of Active Lengthening and Shortening on Small-Angle X-ray Reflections in Skinned Skeletal Muscle Fibres", "doi": "10.3390/ijms22168526", "file": "2026-12-13.json", "order": "D03"}
+{"date": "2026-12-21", "outcome": "added", "title": "Modulation of Titin and Contraction-Regulating Proteins in a Rat Model of Heart Failure with Preserved Ejection Fraction: Limb vs. Diaphragmatic Muscle.", "doi": "10.3390/ijms25126618", "file": "2026-12-20.json", "order": "C16"}
+{"date": "2026-12-21", "outcome": "added", "title": "Impact of sarcopenia on diaphragm muscle fatigue", "doi": "10.1113/ep087558", "file": "2026-12-20.json", "order": "C28"}
+{"date": "2026-12-21", "outcome": "added", "title": "Cardiac Titin", "doi": "10.1161/circulationaha.109.860171", "file": "2026-12-20.json", "order": "D04"}
