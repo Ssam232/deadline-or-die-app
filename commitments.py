@@ -298,6 +298,8 @@ def settle(save: dict, now: datetime, bank, lf: float) -> list[str]:
     last = datetime.fromisoformat(save["commit_settled"]) if save.get("commit_settled") else now - timedelta(days=1)
     last = max(last, now - timedelta(days=21))
     for c in items(save, False):
+        if not c.get("active", True) and c["kind"] != "oneoff":
+            continue  # 🗑️ removed: it stops counting (a removed quota used to be charged every Sunday)
         made = datetime.fromisoformat(c["created"])
         if c["kind"] in ("weekly", "oneoff"):
             d = max(last, made).date()

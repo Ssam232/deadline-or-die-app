@@ -219,3 +219,16 @@ def test_pace_credits_days_off_like_settle():
     assert "today counts" not in CM.pace_line(s, c, TUE.date())
     CM.sync_links(s, TUE, bank, 1.0)
     assert not s["todos"]  # no session to-do on a day off
+
+
+def test_removed_commitments_are_not_settled():
+    s = fresh()
+    A.apply_batch(s, [{"op": "commit_add", "name": "Office old", "kind": "quota", "per_week": 3, "days": "Mon/Tue/Wed/Thu/Fri",
+                       "stakes": "red"},
+                      {"op": "commit_add", "name": "Shift", "kind": "weekly", "days": "Sat", "time": "18:00", "stakes": "red"}],
+                  SAT - timedelta(days=21), TZ, "t")
+    for c in CM.items(s):
+        c["active"] = False
+    s["commit_settled"] = (SAT - timedelta(days=6)).isoformat()
+    before = s["coins"]
+    assert CM.settle(s, SAT + timedelta(days=2), bank, 1.0) == [] and s["coins"] == before
