@@ -225,6 +225,12 @@ def dashboard_content(save: dict, tz, app_url: str | None = None, now: datetime 
             out.append(seg(f"🏁 Today's mission {len(d)}/{len(m)}", bold=True,
                            color="green" if m and len(d) == len(m) else "default"))
             out.append(seg(f"    📅 {stt['day_streak']}-day streak\n"))
+    try:  # 🎯 weekly quotas (Spellbook 1/3 this week…): where the morning brief reads its pace from
+        import commitments as CMT
+        for line in CMT.pace_lines(save, now.date())[:4]:
+            out.append(seg(line + "\n", color="red" if "🔴" in line else "default"))
+    except Exception:  # noqa: BLE001 — a quota line must never break the Pit Wall
+        pass
     try:
         import events as EV
         for e in EV.active(now):

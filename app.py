@@ -5304,6 +5304,8 @@ def render_commitments(state: dict) -> None:
                                 + (f" · 🔥 {c['streak']} wk" if c.get("streak") else "")
                                 + "<div class='dod-seg'>" + "".join(f"<i class='{'ok' if i < done else ''}'></i>" for i in range(target))
                                 + "</div>", unsafe_allow_html=True)
+                    if CM.link_label(state, c):
+                        st.caption("🔗 " + CM.link_label(state, c))
                     today_ok = not c.get("days") or n_.weekday() in c["days"]
                     if r.get("status") == "visit":
                         st.caption(f"✅ Today counted · {r.get('stay', 0)} min")
@@ -5361,11 +5363,18 @@ def render_commitments_manage(state: dict) -> None:
             mins = c3.selectbox("Length", CM_LENGTHS, index=3, format_func=min_label, key="cm_len1")
         else:
             per = c1.number_input("Times a week", 1, 7, 3, key="cm_per")
-            stay = c2.selectbox("Stay at least", [0, 30, 60, 120, 180, 240], index=3,
+            stay = c2.selectbox("Stay at least", [0, 30, 45, 60, 120, 180, 240], index=4,
                                 format_func=lambda m: "just tap in" if not m else min_label(m), key="cm_stay")
             days = st.pills("Counts on", CM.WD, selection_mode="multi", default=CM.WD[:5], key="cm_qdays")
         travel = c3.number_input("Travel (min)", 0, 120, 20, 5, help="For the 🚗 leave-now nag.",
                                  key="cm_travel") if kind != "oneoff" else 20
+        goals_ = [g for g in state.get("goals", []) if not g.get("claimed")]
+        gsel = st.selectbox("🗺️ Goal (optional)", [None] + [g["id"] for g in goals_], key="cm_goal",
+                            format_func=lambda i: "No goal" if i is None else goal_title(state, i))
+        todo_ = st.toggle("📝 Put it on my to-do list on session days", value=kind == "quota", key="cm_todo",
+                          help="On an allowed day while the week still needs visits, a to-do shows up (offered when "
+                               "you qualify, can be a focus block). Finishing it counts the visit.") \
+            if kind == "quota" else False
         if st.form_submit_button("➕ Add commitment", type="primary"):
             dsel = [CM.WD.index(x) for x in (days or [])]
             if not name.strip():
@@ -5374,7 +5383,7 @@ def render_commitments_manage(state: dict) -> None:
                 st.error("Pick at least one day.")
             else:
                 CM.add(state, name, kind, stakes, n_, days=dsel, time=t_.strftime("%H:%M"), minutes=mins, on=on,
-                       per_week=per, stay=stay, travel=travel)
+                       per_week=per, stay=stay, travel=travel, goal_id=gsel, todo=todo_)
                 save_state(state)
                 flash(f"📍 Added **{name.strip()}**. Tick it off each time you go (or switch it to location check-ins "
                       "under Add & manage).")
@@ -5394,6 +5403,25 @@ def render_commitments_manage(state: dict) -> None:
                 c["counts"] = ct
                 save_state(state)
                 st.rerun(scope="app")
+            gl_ = [g for g in state.get("goals", []) if not g.get("claimed") or g["id"] == c.get("goal_id")]
+            gids_ = [None] + [g["id"] for g in gl_]
+            gnew = st.selectbox("🗺️ Goal", gids_, index=gids_.index(c.get("goal_id")) if c.get("goal_id") in gids_ else 0,
+                                format_func=lambda i: "No goal" if i is None else goal_title(state, i),
+                                key=f"cmgl_{c['id']}")
+            if gnew != c.get("goal_id"):
+                if gnew:
+                    c["goal_id"] = gnew
+                else:
+                    c.pop("goal_id", None)
+                save_state(state)
+                st.rerun(scope="app")
+            if c["kind"] == "quota":
+                td = st.toggle("📝 To-do on session days", value=bool(c.get("todo")), key=f"cmtd_{c['id']}",
+                               help="Finishing the to-do (tick, task or focus block) counts that day's visit.")
+                if td != bool(c.get("todo")):
+                    c["todo"] = td
+                    save_state(state)
+                    st.rerun(scope="app")
             pf = st.segmented_control("Check-in", list(CM.PROOF), default=CM.proof(c), format_func=CM.PROOF.get,
                                       key=f"cmpf_{c['id']}", label_visibility="collapsed")
             if pf and pf != CM.proof(c):
@@ -5935,6 +5963,9 @@ def render_goals_today(state: dict) -> None:
                             f"<span>{'today' if days == 0 else f'{days} d'}</span></div>"
                             f"<div class='bar'><i style='width:{pct}%'></i></div>"
                             f"<div class='m'>{d_}/{n_all} done · {nx}</div></div>", unsafe_allow_html=True)
+                for c_ in CM.for_goal(state, g["id"]):  # 🔗 commitments filed under this goal
+                    c1.caption((CM.pace_line(state, c_, gtoday()) if c_["kind"] == "quota" else f"📍 {c_['name']}")
+                               + f" · {CM.sessions(state, c_)} session{'s' * (CM.sessions(state, c_) != 1)} so far")
                 if today_bl:
                     c2.markdown(f"<div class='dod-goal-tag'>✅ {len(today_bl)} booked today</div>", unsafe_allow_html=True)
                 elif c2.button("🗓️ Book 45 min", key=f"gbook_{g['id']}", use_container_width=True,
@@ -9514,6 +9545,7 @@ _excused = daily.excuse_outages(state, bank)
 crash_msgs += DL.settle(state, DL.day_for(now(), _bailed(state), DAY_END), bank, daily.is_rest)
 crash_msgs += SH.settle(state, now(), bank)
 crash_msgs += CM.settle(state, now(), bank, daily.level_factor(state))  # 📍 flakes and quota weeks
+crash_msgs += CM.sync_links(state, now(), bank, daily.level_factor(state), gtoday())  # 🔗 session to-dos ↔ quota visits
 _made_good = daily.make_good(state, bank, DL)
 _moved_off = daily.release_moved(state)
 # 🏆 seasons: keep the season's best streak, close a finished season (trophy + fresh grid), rotate the top track

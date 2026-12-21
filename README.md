@@ -313,8 +313,21 @@ but to keep them out of GitHub entirely, add them as code blocks on the Admin pa
 | `todo_add` / `todo_done` | `title` (+`minutes`) / `todo` | |
 | `set` | `path`, `value`, `note` | any field, e.g. `settings.grace_minutes` or `tasks.<id>.minutes` (type-checked) |
 | `get` | `path` | read one field |
+| `commit_add` | `name`, `kind` (quota/weekly/oneoff), `stakes` (red/yellow/green) + `per_week`, `days`, `stay`, `time`, `minutes`, `date`, `travel`, `proof` (tick/pin), `goal`, `todo`, `counts` | adds a 📍 commitment (stakes start the Monday after) |
+| `commit_edit` | `commitment` + any field above (`goal: null` unlinks; `active: true` restores a removed one) | kind can't change |
+| `commit_pause` / `commit_resume` | `commitment`, `until` (last paused day) | ⏸️ season break: no sessions, no flakes |
+| `commit_remove` | `commitment` | off the list, history kept |
+| `commit_checkin` | `commitment`, `date` (up to 7 days back), `note` (+`late` for weekly) | logs a forgotten check-in or quota visit, paid as usual |
+| `commit_list` | (`all: true` for removed ones too) | read only: each commitment with its links and this week's pace |
 
-`task` is an id or a title that matches exactly one task.
+`task` is an id or a title that matches exactly one task; `commitment` likewise (id or name), `goal` likewise (id or title).
+`days` takes `["Tue","Wed","Sat"]`, `"Tue/Wed/Sat"` or `[1,2,5]` (0 = Mon).
+
+**🔗 Linked quotas.** A commitment can belong to a goal (`goal`): it shows on the goal card. A 🎯 quota with `todo: true`
+puts "🎯 <name>" on your to-do list on each allowed day while the week still needs visits, so it's offered when you
+qualify and can be a focus block. Finishing it (tick, task or focus block) counts that day's visit by itself; left
+undone, it leaves at the end of the day and the quota settles the week as usual. The Pit Wall in Notion shows each
+quota's pace ("🎯 Spellbook session 1/3 this week · 2 left, 3 days to go"), which is where the morning brief reads it.
 
 ## The rules
 | Mechanic | What it does |
