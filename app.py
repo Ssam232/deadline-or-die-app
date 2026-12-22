@@ -6991,7 +6991,7 @@ function dodTick(s,now){
  if(s.GT&&W&&B&&!s.FL){var c_=W+B,n_=s.PI,m_=s.PO;  // from the pit ins/outs you've confirmed
   if(n_>m_){if(e>=n_*c_){gate='pitout';over=e-n_*c_;wd=n_*W;}}
   else if(e>=n_*c_+W&&(n_+1)*W<T){gate='pitin';over=e-n_*c_-W;wd=(n_+1)*W;}}
- var o={frac:s.FL?(e%25)/25:wd/T,color:s.ACC,ph:gate||ph,due:!!(s.FL&&e>=s.CHK)};
+ var o={frac:s.FL?(e%25)/25:wd/T,color:s.ACC,ph:gate||ph,due:!!(s.FL&&e>=s.CHK),left:left,over:over,e:e,wd:wd};
  if(s.PA){o.time=s.FL?dodMMSS(e*60000):dodMMSS(left);o.line='Paused '+dodMMSS(now-s.PA);o.color='#8b909c';}
  else if(s.FL){o.time=dodMMSS(e*60000);o.line=e>=s.CHK?'🌊 Check-in: still flowing?':'🌊 Flow · check-in at '+s.CHK+' min';
    if(e>=s.CHK)o.color='#29e3ff';}
@@ -7194,7 +7194,7 @@ def _timer_js_state(state: dict, tm: dict | None) -> str:
 # 🔔 Desktop alerts: when the app isn't the window you're looking at, the timer's moments (break, back to work, the
 # flag, flow check-ins) come up as a system notification with a chime. Scheduled in a worker so a hidden or covered
 # tab doesn't hold them back; rescheduled whenever the timer changes. Lives in the page, installed once.
-ALERTS_JS = r"""(function(){var W=window;if(W.__dodAlertInit==='v1')return;W.__dodAlertInit='v1';
+ALERTS_JS = r"""(function(){var W=window;if(W.__dodAlertInit==='v2')return;W.__dodAlertInit='v2';
 var wk=null,fired={};
 try{wk=new Worker(URL.createObjectURL(new Blob(['var T=[];onmessage=function(e){T.forEach(clearTimeout);T=[];'+
  '(e.data||[]).forEach(function(x){T.push(setTimeout(function(){postMessage(x)},Math.max(0,x.at-Date.now())))})}'],
@@ -7208,7 +7208,7 @@ function chime(kind){try{var A=W.__dodAC=W.__dodAC||new (W.AudioContext||W.webki
 function away(){return document.hidden||!document.hasFocus();}
 function show(x){var k=x.id;if(fired[k])return;fired[k]=1;if(!away())return;  // in front of you, the clock says it itself
  chime(x.kind);
- try{if(W.Notification&&Notification.permission==='granted'){var n=new Notification(x.title,{body:x.body,tag:'dod-timer',
+ try{if(W.Notification&&Notification.permission==='granted'&&!(W.__dodLiveOn&&W.__dodLiveOn())){var n=new Notification(x.title,{body:x.body,tag:'dod-timer',
   renotify:true,requireInteraction:x.kind==='fin'});n.onclick=function(){try{W.focus();}catch(e){}n.close();};}}catch(e){}
  var t0=document.title,on=true,iv=setInterval(function(){document.title=on?x.title:t0;on=!on;},1000);
  function stop(){clearInterval(iv);document.title=t0;}W.addEventListener('focus',stop,{once:true});setTimeout(stop,120000);}
@@ -7230,18 +7230,83 @@ W.__dodAlertsAsk=function(){if(!W.Notification){alert('This browser has no deskt
 })();"""
 
 
+# 📌 Live timer in the Windows notification panel: one notification that keeps itself current while a session runs
+# (minutes left, when the stint or break ends, the pit in / pit out call). It replaces itself in place (same tag, no
+# pop-up) so it just sits in the panel; it pops up again only when the phase changes and you're not looking at the
+# app. At a pit gate, clicking it presses Pit in / Pit out. Ticked by a worker so a hidden tab doesn't freeze it.
+# On/off per browser (localStorage), using the same notification permission as 🔔 Alerts. Lives in the page.
+LIVE_VIEW_JS = r"""
+function dodLiveClock(ms){var d=new Date(ms),h=d.getHours(),m=d.getMinutes();
+ return ((h%12)||12)+':'+String(m).padStart(2,'0')+' '+(h<12?'AM':'PM');}
+function dodLiveView(s,now){  // what the live notification says right now (pure: state + clock in, text out)
+ if(!s)return null;var o=dodTick(s,now),t=s.title,W=s.W,B=s.B,T=s.T;
+ function mins(ms){return Math.max(1,Math.ceil(ms/60000));}
+ function bar(f){var n=Math.round(Math.max(0,Math.min(1,f))*10);return '\u25b0'.repeat(n)+'\u25b1'.repeat(10-n);}
+ var c=(W&&B)?W+B:0,tot=c?Math.ceil(T/W):0,cyc=c?Math.floor(o.e/c):0,v;
+ if(s.PA){v={phase:'pause',title:'\ud83d\udfe1 Paused \u00b7 '+Math.floor(Math.max(0,now+(s.OFF||0)-s.PA)/60000)+' min',
+   body:t+'\nResume in the app.'};}
+ else if(s.FL){v=o.due?{phase:'chk',title:'\ud83c\udf0a Still flowing? Check in',body:t+'\nClick to open the app: Keep going, or stop & log it.',sticky:1,loud:1}
+   :{phase:'flow',title:'\ud83c\udf0a Flow \u00b7 '+Math.floor(o.e)+' min in',body:t+'\nCheck-in at '+s.CHK+' min.'};}
+ else if(o.ph==='pitin'){v={phase:'pitin',title:'\ud83d\udd27 Box, box \u00b7 click to pit in',
+   body:'Stint '+(s.PI+1)+' of '+tot+' done'+(o.over>=1?', '+Math.floor(o.over)+' min over':'')+'. Click here to pit in: the '+B+'-min break starts then.\n'+t,
+   sticky:1,loud:1,act:'tm_pitin'};}
+ else if(o.ph==='pitout'){v={phase:'pitout',title:'\ud83d\udfe2 Break\u2019s up \u00b7 click to pit out',
+   body:(o.over>=1?Math.floor(o.over)+' min past the break. ':'')+'Click here to pit out and start stint '+(s.PI+1)+' of '+tot+'.\n'+t,
+   sticky:1,loud:1,act:'tm_pitout'};}
+ else if(o.ph==='done'){v={phase:'done',title:'\ud83c\udfc1 Session done \u00b7 stop & log it',body:t+'\nClick to open the app and log it.',sticky:1,loud:1};}
+ else if(o.ph==='break'){v={phase:'break',title:'\ud83d\udd27 Break \u00b7 '+mins(o.left)+' min left',
+   body:(s.GT?'Pit out at ':'Back on track at ')+dodLiveClock(Date.now()+o.left)+' \u00b7 after stint '+(cyc+1)+' of '+tot+'\n'+t,loud:1};}
+ else{var stint=c?' \u00b7 stint '+Math.min(tot,cyc+1)+' of '+tot:'';
+   v={phase:'work',title:'\u23f1\ufe0f '+mins(o.left)+' min left'+stint,
+   body:t+'\n'+bar(o.frac)+' '+Math.round(o.wd)+' of '+T+' min \u00b7 '+(c&&(cyc+1)*W<T?'pit':'flag')+' at '+dodLiveClock(Date.now()+o.left),loud:1};}
+ return v;}
+"""
+
+LIVE_JS = TIMER_CORE_JS + LIVE_VIEW_JS + r"""
+(function(){var W=window;if(W.__dodLiveInit==='v1')return;W.__dodLiveInit='v1';
+var n=null,lastSig='',lastPh='',wk=null;
+function on(){try{return W.localStorage.getItem('dodLive')==='1';}catch(e){return false;}}
+function ok(){return !!(W.Notification&&Notification.permission==='granted');}
+function away(){return document.hidden||!document.hasFocus();}
+function clear(){if(n){try{n.close();}catch(e){}}n=null;lastSig='';lastPh='';}
+function tick(){var s=W.__dodTimer;if(!on()||!ok()||!s){if(n||lastSig)clear();return;}
+ var v=dodLiveView(s,Date.now());if(!v)return;var sig=v.title+'|'+v.body+'|'+v.phase,changed=v.phase!==lastPh;
+ if(sig===lastSig)return;
+ var loud=!!(changed&&lastPh&&v.loud&&away());lastSig=sig;lastPh=v.phase;
+ try{var m=new Notification(v.title,{body:v.body,tag:'dod-live',renotify:loud,silent:!loud,requireInteraction:!!v.sticky});
+  m.onclick=function(){try{W.focus();}catch(e){}
+   var now_=dodLiveView(W.__dodTimer,Date.now());  // only press Pit in / Pit out if that's still the call
+   if(v.act&&now_&&now_.act===v.act&&W.__dodAct)W.__dodAct(v.act);};
+  n=m;}catch(e){}}
+try{wk=new Worker(URL.createObjectURL(new Blob(['setInterval(function(){postMessage(1)},5000)'],{type:'text/javascript'})));
+ wk.onmessage=tick;}catch(e){setInterval(tick,5000);}
+W.addEventListener('pagehide',clear);  // tab closed: don't leave a frozen timer in the panel
+W.__dodLive=tick;
+W.__dodLiveOn=function(){return on()&&ok();};
+W.__dodLiveToggle=function(cb){cb=cb||function(){};
+ if(on()){try{W.localStorage.setItem('dodLive','0');}catch(e){}clear();cb(false);return;}
+ if(!W.Notification){alert('This browser has no desktop notifications.');cb(false);return;}
+ Notification.requestPermission().then(function(p){
+  if(p!=='granted'){alert('Notifications are blocked for this site. Allow them in the address bar (the icon left of the URL), then try again.');cb(false);return;}
+  try{W.localStorage.setItem('dodLive','1');}catch(e){}tick();cb(true);});};
+})();"""
+
+
 def _timer_hook_js(state_json: str) -> str:
     """Runs in each clock frame: hands the page the latest timer and installs the pop-out manager once."""
     mgr = json.dumps(POP_MANAGER_JS).replace("</", "<\\/")
     alerts = json.dumps(ALERTS_JS).replace("</", "<\\/")
+    live = json.dumps(LIVE_JS).replace("</", "<\\/")
     return (f"(function(){{var P;try{{P=parent;P.document;}}catch(e){{return;}}"
             f"var s={state_json};if(s)s.OFF=(function(d){{return Math.abs(d)>120000?Math.round(d/900000)*900000:0}})"
             f"({int(time.time() // 60 * 60000)}-Date.now());P.__dodTimer=s;"
             f"if(P.__dodPopInit!=='v4'){{var sc=P.document.createElement('script');sc.textContent={mgr};"
             f"P.document.body.appendChild(sc);sc.remove();}}"
-            f"if(P.__dodAlertInit!=='v1'){{var sa=P.document.createElement('script');sa.textContent={alerts};"
+            f"if(P.__dodAlertInit!=='v2'){{var sa=P.document.createElement('script');sa.textContent={alerts};"
             f"P.document.body.appendChild(sa);sa.remove();}}"
-            f"if(P.__dodPush)P.__dodPush();if(P.__dodAlerts)P.__dodAlerts();}})();")
+            f"if(P.__dodLiveInit!=='v1'){{var sl=P.document.createElement('script');sl.textContent={live};"
+            f"P.document.body.appendChild(sl);sl.remove();}}"
+            f"if(P.__dodPush)P.__dodPush();if(P.__dodAlerts)P.__dodAlerts();if(P.__dodLive)P.__dodLive();}})();")
 
 
 def _popout_click_js() -> str:
@@ -7332,7 +7397,7 @@ def _timer_ring(state: dict, tm: dict, big: bool = False) -> None:
 body{{margin:0;font-family:system-ui,sans-serif;color:#ece8df;overflow:hidden}}
 .w{{display:flex;flex-direction:column;align-items:center}}
 svg{{width:100%;max-width:{660 if big else 340}px;height:auto;display:block}}
-.bt{{display:flex;gap:8px;justify-content:center;margin:8px 0 2px}}.bt button{{background:#1f232c;border:1px solid #343a47;color:#ece8df;border-radius:999px;padding:6px 14px;font:600 13px system-ui,sans-serif;cursor:pointer}}.bt button:hover{{border-color:{acc}}}#s{{font-size:{15 if big else 12.5}px!important}}
+.bt{{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:8px 0 2px}}.bt button{{background:#1f232c;border:1px solid #343a47;color:#ece8df;border-radius:999px;padding:6px 14px;font:600 13px system-ui,sans-serif;cursor:pointer}}.bt button:hover{{border-color:{acc}}}#s{{font-size:{15 if big else 12.5}px!important}}
 #t{{font:700 27px 'Saira Semi Condensed',system-ui,sans-serif;font-variant-numeric:tabular-nums}}
 .w{{position:relative;overflow:hidden}}
 #flag{{position:absolute;top:14%;left:-110px;width:96px;height:118px;pointer-events:none;opacity:0;z-index:5}}
@@ -7369,7 +7434,12 @@ svg{{width:100%;max-width:{660 if big else 340}px;height:auto;display:block}}
  <text id="t" x="146" y="164" text-anchor="end"></text>
  <text id="p" x="154" y="160" text-anchor="start"></text>
  <g id="car"><circle id="halo" r="10" fill="{acc}"/>{sprite}</g>
-</svg><div id="flag"><i></i><b></b></div><div id="s"></div><div class="bt"><button onclick="{pop}" title="Open the clock in its own small window">⧉ Pop out</button><button id="fw" onclick="dodFocus(false)" title="Just the timer, filling this browser tab">▣ Fill tab</button><button id="fs" onclick="dodFocus(true)" title="Just the timer, filling the whole screen">⛶ Full screen</button><button onclick="try{{parent.__dodAlertsAsk&&parent.__dodAlertsAsk()}}catch(e){{}}" title="Pop-ups on this computer for breaks, back to work and the flag, when the app is behind other windows">🔔 Alerts</button></div></div>
+</svg><div id="flag"><i></i><b></b></div><div id="s"></div><div class="bt"><button onclick="{pop}" title="Open the clock in its own small window">⧉ Pop out</button><button id="fw" onclick="dodFocus(false)" title="Just the timer, filling this browser tab">▣ Fill tab</button><button id="fs" onclick="dodFocus(true)" title="Just the timer, filling the whole screen">⛶ Full screen</button><button onclick="try{{parent.__dodAlertsAsk&&parent.__dodAlertsAsk()}}catch(e){{}}" title="Pop-ups on this computer for breaks, back to work and the flag, when the app is behind other windows">🔔 Alerts</button><button id="lv" onclick="dodLiveBtn(true)" title="Keep a live copy of this timer in the Windows notification panel (minutes left, pit in / pit out). Click it there to pit in or out.">📌 Live</button></div></div>
+<script>function dodLiveBtn(flip){{var b=document.getElementById('lv');if(!b)return;
+ function show(v){{b.textContent=v?'📌 Live: on':'📌 Live';b.style.borderColor=v?'#3ddc84':'';}}
+ try{{if(flip&&parent.__dodLiveToggle){{parent.__dodLiveToggle(show);return;}}
+  show(parent.localStorage.getItem('dodLive')==='1'&&parent.Notification&&parent.Notification.permission==='granted');}}catch(e){{}}}}
+dodLiveBtn(false);</script>
 <script>
 // sounds mix with your music instead of pausing it (iOS 17+ audio session; harmless elsewhere)
 try{{if(navigator.audioSession)navigator.audioSession.type='ambient';
