@@ -272,7 +272,7 @@ def _day(save: dict, d: date, now: datetime) -> list[dict]:
                           ["repeat"], bool(stake) and not rest))
     # ⏱️ committed slices still short: 8 PM and 10:30 PM, cancelled as soon as the timer covers them
     pen, lines = daily.slice_penalty(save, d)
-    for hh, mm, prio, title in ((20, 0, 4, "⏱️ Slices still open"), (22, 30, 5, "⏱️ LAST CALL on slices")):
+    for hh, mm, prio, title in ((20, 0, 4, "⏱️ Blocks / promises still open"), (22, 30, 5, "⏱️ LAST CALL on blocks / promises")):
         out.append(_alarm(("sl", d, hh), datetime.combine(d, datetime.min.time(), now.tzinfo).replace(hour=hh, minute=mm),
                           title, "\n".join(lines[:3]) + f"\n−{pen} coins at {mid} for the minutes you don't log.",
                           prio, ["stopwatch"], bool(pen) and not rest))

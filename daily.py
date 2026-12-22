@@ -123,6 +123,10 @@ SLICE_COUNTS_MIN = 10         # a slice with at least this much logged keeps the
 # on its own. A block the timer fills pays a clean-lap bonus once.
 FOCUS_QUALIFY_MIN = 30
 BLOCK_BONUS = 10              # × level factor
+# 🤝 Or the task route: qualify on real tasks worth the mission minimum (no block needed). Tasks due today are already
+# held by their own deadline. A task due on a later day that you qualify on is *promised* for today: finish it (proof,
+# as always) by the end of the day, or log its minutes on the timer, else the missing minutes cost like an unfinished
+# block (SLICE_PEN_PER_HOUR × level, sharing the same daily cap). So an estimate alone still can't buy a free day.
 
 
 def slices(save: dict, d: date) -> list[dict]:
@@ -154,6 +158,39 @@ def add_slice(save: dict, d: date, task: dict, mins: int, next_step: str = "") -
         sl = {"tid": task["id"], "title": task["title"], "min": int(mins)}
         e["slices"].append(sl)
     return sl
+
+
+def promised(save: dict, d: date) -> list[dict]:
+    """🤝 Tasks due on later days that qualified day d by the task route."""
+    return peek_day(save, d).get("promised", [])
+
+
+def promise(save: dict, d: date, tasks: list[dict]) -> list[dict]:
+    """Record tasks as promised for day d (the task route of qualifying). Returns the new entries."""
+    e = day(save, d)
+    have = {p["tid"] for p in e.setdefault("promised", [])}
+    out = []
+    for t in tasks:
+        if t["id"] not in have:
+            p = {"tid": t["id"], "title": t["title"], "min": int(t.get("minutes") or 30)}
+            e["promised"].append(p)
+            out.append(p)
+    return out
+
+
+def promise_missing(save: dict, p: dict, d: date) -> float:
+    """Minutes of a promise still owed for day d: 0 once it's finished that day, sent back or extended off the
+    mission, taken over by a focus block, or failed/removed (those carry their own cost)."""
+    t = next((t for t in save.get("tasks", []) if t["id"] == p["tid"]), None)
+    if not t or t.get("status") in ("cancelled", "failed"):
+        return 0.0
+    if t.get("status") in ("done", "redeemed") and _fin_day(save, t) == d.isoformat():
+        return 0.0
+    if t.get("status") == "open" and t.get("mission_day") != d.isoformat():
+        return 0.0  # ↩️ sent back or extended: that has its own price
+    if any(sl["tid"] == p["tid"] for sl in slices(save, d)):
+        return 0.0  # a 🎯 block on it took over, and the block is judged instead
+    return max(0.0, p["min"] - slice_logged(save, p["tid"], d))
 
 
 def block_minutes(save: dict, d: date) -> int:
@@ -188,6 +225,12 @@ def slice_penalty(save: dict, d: date) -> tuple[int, list[str]]:
         if pen:
             total += pen
             lines.append(f"{sl['title']}: {sl['min'] - miss:.0f}/{sl['min']} min → −{pen}")
+    for p in promised(save, d):  # 🤝 task-route promises share the price and the cap
+        miss = promise_missing(save, p, d)
+        pen = round(SLICE_PEN_PER_HOUR * level_factor(save) * miss / 60)
+        if pen:
+            total += pen
+            lines.append(f"🤝 {p['title']}: not finished, {p['min'] - miss:.0f}/{p['min']} min on the timer → −{pen}")
     return min(total, SLICE_PEN_CAP), lines
 
 
@@ -424,12 +467,12 @@ def settle(save: dict, now: datetime, bank, make_safety_car) -> list[str]:
             break  # 🏁 a session that started that day is still running: the day settles once it's logged
         e = day(save, d)
         if not e.get("settled"):
-            if not is_rest(save, d) and not e.get("slices_settled") and slices(save, d):
+            if not is_rest(save, d) and not e.get("slices_settled") and (slices(save, d) or promised(save, d)):
                 pen, lines = slice_penalty(save, d)
                 e["slices_settled"] = True
                 if pen:
                     bank(save, -pen, f"⏱️ Unfinished slices: {d:%a %b %d}")
-                    msgs.append(f"### ⏱️ Slices not finished — {d:%A %b %d}\n" + "\n".join(f"- {x}" for x in lines)
+                    msgs.append(f"### ⏱️ Blocks and promises not finished — {d:%A %b %d}\n" + "\n".join(f"- {x}" for x in lines)
                                 + (f"\n\nTotal −{pen} (capped)" if pen == SLICE_PEN_CAP else ""))
             if is_rest(save, d):
                 e["settled"] = "rest"
