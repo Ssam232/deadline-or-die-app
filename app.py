@@ -3828,8 +3828,10 @@ def _slice_picker(state: dict, today, picked: list, opts: dict, fk, where=None) 
     by = {t["id"]: t for t in cands}
     need = daily.FOCUS_QUALIFY_MIN
     with (where or st.container()), st.container(border=True, key=f"q_block{fk}"):
-        st.markdown("<div class='dod-step'><b>1</b> Pick your focus block</div>", unsafe_allow_html=True)
-        st.caption(f"Timer minutes on one real task. 60 min qualifies on its own; every mission needs {need}+.")
+        st.markdown("<div class='dod-step'><b>1</b> Pick your focus block <span style='font-weight:400;color:#8b909c'>"
+                    "· or finish a task</span></div>", unsafe_allow_html=True)
+        st.caption(f"Two ways in. A block: {need}+ timer minutes on one real task (60 min qualifies on its own). "
+                   f"Or skip the block and pick tasks under More for today that you'll finish today with proof.")
         if cands:
             tid = st.selectbox("Task", [t["id"] for t in cands], index=None, key=f"q_sl_t{fk}",
                                format_func=lambda i: ("📝 " + by[i]["title"] + " · to-do" if by[i].get("_todo") else
@@ -4070,23 +4072,31 @@ def render_qualify_form(state: dict) -> None:
                     + " · ".join(html.escape(r if len(r) <= 42 else r[:40].rstrip() + "…") for r in riders[:5])
                     + (f" · +{len(riders) - 5} more" if len(riders) > 5 else "") + "</div>", unsafe_allow_html=True)
     # how much real work is picked: shown live, so the button never surprises you
-    real = (sum((opts[k][1].get("minutes") or 60) for k in picked
-                if k[:2] in ("t:", "r:") and V.counts_for_qualifying(opts[k][1]))
-            + sum(60 for k in picked if k.startswith("b:")) + sum(PAPER_MIN for k in picked if k.startswith("z:"))
-            + sum(_qi(x)[1] for x in pending if _qi(x)[2] != "pit") + sum(m_ for _, m_, _n in sl_new))
+    task_real = (sum((opts[k][1].get("minutes") or 60) for k in picked
+                     if k[:2] in ("t:", "r:", "g:") and V.counts_for_qualifying(opts[k][1]))
+                 + sum((opts[k][1].get("minutes") or 30) for k in picked if k.startswith("d:"))
+                 + sum(60 for k in picked if k.startswith("b:")) + sum(PAPER_MIN for k in picked if k.startswith("z:"))
+                 + sum(_qi(x)[1] for x in pending if _qi(x)[2] != "pit"))  # same count as at lock-in, below
+    real = task_real + sum(m_ for _, m_, _n in sl_new)
     n_sel = len(picked) + len(pending) + len(sl_new)
     need = daily.min_mission_minutes(state)
     blk = sum(m_ for _, m_, _n in sl_new) + daily.block_minutes(state, today)  # 🎯 timer-checked minutes
     blk_need = daily.FOCUS_QUALIFY_MIN
-    ok_ = qualified_ or (real >= need and blk >= blk_need)
+    by_block = real >= need and blk >= blk_need  # 🎯 the timer route
+    by_tasks = task_real >= need                 # 🤝 the task route: finish them today, proof as always
+    ok_ = qualified_ or by_block or by_tasks
     if qualified_:
         mtxt = "✅ Already qualified today · anything you add is bonus"
-    elif ok_:
+    elif by_block:
         mtxt = f"<span class='dod-ok'>✅</span> Ready · 🎯 <b>{min_label(blk)}</b> on the timer · <b>{min_label(real)}</b> total"
+    elif ok_:
+        mtxt = (f"<span class='dod-ok'>✅</span> Ready · 🤝 <b>{min_label(task_real)}</b> of tasks to finish today "
+                "with proof")
     else:
-        miss = ([f"🎯 <b>{min_label(blk) if blk else '0 min'}</b> of {blk_need} min block"] * (blk < blk_need)
-                + [f"<b>{min_label(real) if real else '0 min'}</b> of {min_label(need)} work"] * (real < need))
-        mtxt = "Still to go · " + " · ".join(miss) + (" (🔧 pit checks don't count)" if real < need and n_sel else "")
+        mtxt = ("Still to go · " + (f"🎯 <b>{min_label(blk)}</b> of {blk_need} min block" if blk else
+                                    f"🎯 a {blk_need} min block")
+                + f", or 🤝 <b>{min_label(task_real) if task_real else '0 min'}</b> of {min_label(need)} in tasks"
+                + (" (🔧 pit checks don't count)" if n_sel else ""))
     st.markdown(f"<div class='dod-meter {'ok' if ok_ else 'low'}'>{mtxt}</div>", unsafe_allow_html=True)
     sk, dk = f"q_start{fk}_chip", f"q_due{fk}_chip"
     s_chip, d_chip = st.session_state.get(sk, "30m"), st.session_state.get(dk, "9 PM")
@@ -4118,7 +4128,7 @@ def render_qualify_form(state: dict) -> None:
     if dl <= now() + timedelta(minutes=5):  # late at night (or a time that's gone by): same time tomorrow
         dl += timedelta(days=1)
     if not parsed and not picked and not sl_new:
-        st.error("Nothing to lock in yet. Pick a 🎯 focus block at the top of this card.")
+        st.error("Nothing to lock in yet. Pick a 🎯 focus block at the top of this card, or tasks under More for today.")
         return
     if minutes < daily.min_mission_minutes(state) and not daily.peek_day(state, today).get("qualified"):
         # the 30-min floor is for qualifying; once the day's locked in, additions are bonus and any size goes
@@ -4126,10 +4136,16 @@ def render_qualify_form(state: dict) -> None:
                  f"{daily.min_mission_minutes(state)}. 🔧 Pit checks (inbox, emails, calls…) don't count toward it. "
                  "Add something meatier, or put a time on it (e.g. “45m”).")
         return
-    if blk < daily.FOCUS_QUALIFY_MIN and not daily.peek_day(state, today).get("qualified"):
-        st.error(f"Add a 🎯 focus block first (top of this card): at least {daily.FOCUS_QUALIFY_MIN} min on the timer "
-                 f"on one real task. Estimates alone don't qualify any more; a 60-min block does it by itself.")
+    first_q = not daily.peek_day(state, today).get("qualified")
+    task_route = first_q and blk < daily.FOCUS_QUALIFY_MIN  # 🤝 no block: the tasks themselves are the promise
+    if task_route and minutes - sum(m_ for _, m_, _n in sl_new) < daily.min_mission_minutes(state):
+        st.error(f"Pick a way in: a 🎯 focus block ({daily.FOCUS_QUALIFY_MIN}+ min on the timer, top of this card), "
+                 f"or tasks worth {daily.min_mission_minutes(state)}+ min under More for today that you'll finish "
+                 "today with proof. 🔧 Pit checks don't count.")
         return
+    close_ = daily.day_close(state, today, TZ)
+    promise_ts = [opts[k][1] for k in picked if task_route and k.startswith("t:")
+                  and V.counts_for_qualifying(opts[k][1]) and parse_dt(opts[k][1]["deadline"]) > close_]
     def sug_due(k: str) -> datetime:
         """A picked suggestion is due at midnight (11:59 PM) unless you set its own time; a time already gone → midnight."""
         d_ = datetime.combine(today, sug_t.get(k, dtime(23, 59)), TZ)
@@ -4205,6 +4221,11 @@ def render_qualify_form(state: dict) -> None:
             t_.update(title=t_["from_todo"]["title"], todo_block=True, minutes=m_, origin="todo", next_step=nx_)
         daily.add_slice(state, today, t_, m_, n_)
     msg = daily.lock_in(state, now(), ids, start_t.strftime("%H:%M"), bank)
+    if daily.promise(state, today, promise_ts):  # 🤝 due another day, so today's promise holds it
+        pen_ = round(daily.SLICE_PEN_PER_HOUR * daily.level_factor(state))
+        msg += (f" 🤝 Qualified on {', '.join(t_['title'][:40] for t_ in promise_ts)}: finish "
+                f"{'them' if len(promise_ts) > 1 else 'it'} with proof today (or log the minutes on the timer). "
+                f"Minutes still owed at midnight cost {pen_}/h.")
     if sl_new:
         msg += (f" 🎯 {len(sl_new)} focus block{'s' * (len(sl_new) != 1)} committed: the timer finishes "
                 f"{'them' if len(sl_new) > 1 else 'it'} (clean lap +{round(daily.BLOCK_BONUS * daily.level_factor(state))}); "
@@ -4824,8 +4845,11 @@ def render_today(state: dict) -> None:
                                          + f" · {t['title']} · {min_label(t.get('minutes') or 30)}") if t.get("start_set")
                             else f"{t['title']} · {min_label(t.get('minutes') or 30)} · {_rel_day(dl, gd_, dated=True)}")
                     _ch = RK.chips(t)
+                    _pr = next((p_ for p_ in daily.promised(state, gd_) if p_["tid"] == t["id"]), None)
                     with c1.expander((_ch + " " if _ch else "") + _lbl + f" · +{t['reward']}"
-                                     + (f" · ⏱️ {fm_:.0f}m" if fm_ else ""), key=f"exp_m_{t['id']}",
+                                     + (f" · ⏱️ {fm_:.0f}m" if fm_ else "")
+                                     + (" · 🤝 promised today" if _pr and daily.promise_missing(state, _pr, gd_) else ""),
+                                     key=f"exp_m_{t['id']}",
                                      expanded=proof_open(f"today_open_{t['id']}")):
                         render_tags(state, t, "m", extra=lambda t_=t: render_send_back(state, t_, f"m_{t_['id']}"))
                         render_paper_pair(state, t, "today_")

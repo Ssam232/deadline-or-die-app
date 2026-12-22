@@ -84,6 +84,7 @@ Quiet hours are 11 PM–7 AM (`QUIET_HOURS` in the workflow). Only final warning
 | | |
 |---|---|
 | Mission | Every day, lock in 1–3 things you'll finish **today** before the cutoff (default 11 AM, Settings). On time = +15 fuel. |
+| Two ways in | **🎯 Focus block:** 30+ timer minutes on one real task (a 60-min block qualifies on its own). **🤝 Tasks:** skip the block and lock in real tasks worth the mission minimum that you'll finish today with proof. A task due on a later day that you qualify on is *promised* for today: finish it with proof, or log its minutes on the timer, by the end of the day; minutes still owed cost 40/h × level (same daily cap as blocks). Tasks due today are already held by their own deadline. |
 | Start time | You say when you'll start; the phone fires "LIGHTS OUT" at that time if nothing's done. |
 | Missed cutoff | −20 coins, rivals faster, and the **safety car** assigns: 30 min focused work by 6 PM. Timer time on any task that game day counts, pit checks included, adding up across sessions (time from before it came out too), so your own work brings it in by itself, checked on every load. |
 | Zero day | Nothing finished by midnight → −40 coins, −10% car, day streak dies. |
