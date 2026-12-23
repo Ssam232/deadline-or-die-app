@@ -68,6 +68,7 @@ def _drop_stale_local_modules() -> None:
 _drop_stale_local_modules()
 
 import board as B  # noqa: E402
+import sync_prefetch as SP  # noqa: E402
 import carart  # noqa: E402
 import contracts as K
 import events as EV
@@ -910,23 +911,40 @@ def _recap_cards(items: list, tone: str, empty: str, clip: int = 240) -> str:
     return "<div class='dod-rc-list'>" + "".join(out) + "</div>"
 
 
-def import_notion_journal(state: dict, days: int = 7) -> list[str]:
-    """Days you journaled straight into the Notion journal become app entries (they count, and pay if written
-    in that day's window). Days you journaled in the app are left alone, and nothing is written back."""
+def _journal_read_args(state: dict, days: int = 7) -> tuple | None:
+    """What the Notion journal read needs: (token, journal map, since, pages already imported {id: edited},
+    days you journaled in the app). Worked out up front so the read can start in the background."""
     jc = journal_cfg(state)
     if not jc:
+        return None
+    known = {pm["notion_page"]: pm.get("notion_edited") for e in (state.get("journal") or {}).values()
+             if isinstance(e, dict) for pm in [e.get("pm") or {}] if pm.get("notion_source") and pm.get("notion_page")}
+    in_app = frozenset(k for k, e in (state.get("journal") or {}).items()  # the app's entry wins on these days,
+                       if isinstance(e, dict) and e.get("pm") and not e["pm"].get("notion_source"))  # so skip reading them
+    return jc[0], _journal_map(*jc), now().date() - timedelta(days=days), known, in_app
+
+
+def _journal_read(token: str, jm: dict, since: date, known: dict, in_app: frozenset) -> list[dict]:
+    return JN.read_entries(Notion(token), jm, since, known, in_app)
+
+
+def import_notion_journal(state: dict, days: int = 7, pf: SP.Prefetch | None = None) -> list[str]:
+    """Days you journaled straight into the Notion journal become app entries (they count, and pay if written
+    in that day's window). Days you journaled in the app are left alone, and nothing is written back.
+    `pf`: the read may already be running in the background (started at the top of the run)."""
+    started = pf is not None and pf.started("journal")
+    args = None if started else _journal_read_args(state, days)
+    if not started and args is None:
         return []
-    jm = _journal_map(*jc)
     for e_ in (state.get("journal") or {}).values():  # tidy entries already imported (template helper text)
         pm_ = (e_ or {}).get("pm") if isinstance(e_, dict) else None
         if pm_ and pm_.get("notion_source"):
             JN.strip_hints(pm_)
             pm_["notion_sig"] = _jr_sig(pm_)  # still yours in Notion: never write the app's copy into that page
     rev_mood = {w: k for k, w in J.MOOD_WORDS.items()}
-    known = {pm["notion_page"]: pm.get("notion_edited") for e in (state.get("journal") or {}).values()
-             if isinstance(e, dict) for pm in [e.get("pm") or {}] if pm.get("notion_source") and pm.get("notion_page")}
     got = []
-    for x in JN.read_entries(Notion(jc[0]), jm, now().date() - timedelta(days=days), known):
+    entries = pf.take("journal") if args is None else _journal_read(*args)
+    for x in entries:
         d, cur = x["date"], J.peek(state, x["date"]).get("pm") or {}
         if cur and not cur.get("notion_source"):
             continue  # you journaled this day in the app: that entry wins
@@ -1219,7 +1237,52 @@ def save_state(state: dict) -> None:
         flash(f"⚠️ Couldn't save to Notion ({e}). Your progress is kept on this server for now.", "error")
 
 
-def admin_inbox(state: dict) -> list[tuple[str, str]]:
+def _admin_page_box() -> dict:
+    import sys as _sys
+    if not hasattr(_sys, "_dod_admin_page"):  # one per process (also safe to use from the background reads)
+        _sys._dod_admin_page = {"ids": {}, "lock": threading.Lock()}
+    return _sys._dod_admin_page
+
+
+def _admin_page_id(token: str, parent: str) -> str:
+    """The 🛠️ Admin page's id: found once per server, not once per visit (it never moves)."""
+    import admin as ADM
+    box = _admin_page_box()
+    with box["lock"]:  # two visits at once never both go looking (or both build one)
+        if parent not in box["ids"]:
+            box["ids"][parent] = ADM.ensure_page(Notion(token), parent)
+        return box["ids"][parent]
+
+
+def _admin_read(token: str, parent: str) -> tuple[str, dict]:
+    """(Admin page id, what's on it). If the page can't be read (trashed, moved), forget its id so the next
+    sync finds or rebuilds it, like a fresh visit used to."""
+    import admin as ADM
+    page = _admin_page_id(token, parent)
+    try:
+        return page, ADM.read_page(Notion(token), page)
+    except Exception:
+        _admin_page_box()["ids"].pop(parent, None)
+        raise
+
+
+def _beat_async(n: Notion, page: str, info: dict, data: dict) -> None:
+    """💓 The heartbeat is one small write nobody waits on: send it in the background (a failure shows in the
+    Notion log on the next sync, as before)."""
+    import admin as ADM
+    import sys as _sys
+    box = _sys.__dict__.setdefault("_dod_beat_err", [])
+
+    def run():
+        try:
+            ADM.beat(n, page, info, "heartbeat", data)
+        except Exception as e:  # noqa: BLE001
+            box.append(f"admin heartbeat: {e}"[:240])
+            del box[:-5]
+    threading.Thread(target=run, daemon=True).start()
+
+
+def admin_inbox(state: dict, pf: SP.Prefetch | None = None) -> list[tuple[str, str]]:
     """🛠️ Apply commands queued from chat (Notion → 🛠️ Admin page), write each result back to its block, and check
     in (the heartbeat tells the Admin workflow and the nagger that a tab is live, so they leave the save alone).
     Returns flash messages; non-empty means the state changed and needs saving."""
@@ -1227,10 +1290,7 @@ def admin_inbox(state: dict) -> list[tuple[str, str]]:
         return []
     import admin as ADM
     n, _ids = notion_ctx()
-    page = st.session_state.get("_admin_page")
-    if not page:
-        page = st.session_state["_admin_page"] = ADM.ensure_page(n, notion_cfg()[1])
-    info = ADM.read_page(n, page)
+    page, info = (pf.take("admin") if pf is not None and pf.started("admin") else _admin_read(*notion_cfg()))
     queued = [c for c in info["commands"] if c.get("state") == "queued"]
     msgs = []
     if queued:
@@ -1245,15 +1305,47 @@ def admin_inbox(state: dict) -> list[tuple[str, str]]:
         note_sync_errors([f"admin: {r['summary']}" for r in res if r["state"] == "rejected"])
         if not any(r["state"] == "applied" for r in res):
             msgs = []  # nothing changed: no save (the rejection is on its block in Notion and in the log)
-    ADM.beat(n, page, info, "heartbeat", {"at": now().isoformat(), "rev": state.get("rev"),
-                                          "applied": sum(m[0] == "success" for m in msgs)})
+    import sys as _sys
+    _errs = _sys.__dict__.get("_dod_beat_err") or []
+    if _errs:  # an earlier background heartbeat failed: into the quiet log, like any Notion hiccup
+        note_sync_errors(list(_errs))
+        _errs.clear()
+    _beat_async(n, page, info, {"at": now().isoformat(), "rev": state.get("rev"),
+                                "applied": sum(m[0] == "success" for m in msgs)})
     return msgs
 
 
-def sync_from_notion(state: dict) -> tuple[list[tuple[str, str]], bool]:
-    """Pull new rows added in Notion; undo cheating (Done without proof, moved dates, deleted rows)."""
+def _start_sync_prefetch(state: dict) -> SP.Prefetch | None:
+    """⚡ The after-paint sync's three Notion reads (task rows, journal days, the Admin queue) don't depend on each
+    other: start them all now, in parallel, so they run while the page is drawn instead of one after another
+    under the loading cover. Anything that can't start here is simply read inline later, as before."""
+    cfg = notion_cfg()
+    if not cfg:
+        return None
+    pf = SP.Prefetch()
+    try:
+        ids = _workspace(*cfg)
+        pf.start("rows", pull_rows, Notion(cfg[0]), ids["tasks_db"])
+    except Exception:  # noqa: BLE001 — sync_from_notion reads them itself and reports the problem
+        pass
+    try:
+        args = _journal_read_args(state)
+        if args:
+            pf.start("journal", _journal_read, *args)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        pf.start("admin", _admin_read, *cfg)
+    except Exception:  # noqa: BLE001
+        pass
+    return pf
+
+
+def sync_from_notion(state: dict, pf: SP.Prefetch | None = None) -> tuple[list[tuple[str, str]], bool]:
+    """Pull new rows added in Notion; undo cheating (Done without proof, moved dates, deleted rows).
+    `pf`: the rows may already have been read in the background (started at the top of the run)."""
     n, ids = notion_ctx()
-    rows = pull_rows(n, ids["tasks_db"])
+    rows = pf.take("rows", pull_rows, n, ids["tasks_db"]) if pf is not None else pull_rows(n, ids["tasks_db"])
     seen = {r["page_id"] for r in rows}
     mine = {t["sync_page"]: t for t in state["tasks"] if t.get("sync_page")}
     msgs, changed, no_date = [], False, 0
@@ -9601,6 +9693,7 @@ EV.set_profile(PROFILE)
 
 # ⚡ Checking Notion for tasks you added there waits until the page is on screen (bottom of this script)
 _SYNC_LATER = bool(st.session_state.get("_fresh_load") and notion_cfg())  # cleared once it has run
+_PF = _start_sync_prefetch(state) if _SYNC_LATER else None  # ⚡ its Notion reads start now, while the page draws
 sync_msgs = st.session_state.pop("_sync_msgs", [])
 _T_LOADED = time.time()
 
@@ -11875,17 +11968,17 @@ if _boot is not None and notion_cfg():  # how long this login took, by stage (re
 if _SYNC_LATER:
     st.session_state.pop("_fresh_load", None)
     try:
-        _sm, _changed = sync_from_notion(state)
+        _sm, _changed = sync_from_notion(state, _PF)
     except Exception as e:  # noqa: BLE001
         _sm, _changed = [("warning", f"Couldn't sync tasks with Notion: {e}")], False
     try:
-        _jr = import_notion_journal(state)
+        _jr = import_notion_journal(state, pf=_PF)
         if _jr:
             _sm, _changed = list(_sm) + [("success", m_) for m_ in _jr], True
     except Exception as e:  # noqa: BLE001 — the journal import never blocks the app
         _sm = list(_sm) + [("warning", f"Couldn't read your Notion journal: {e}")]
     try:  # 🛠️ adjustments queued from chat: applied here, by the tab holding the newest copy
-        _am = admin_inbox(state)
+        _am = admin_inbox(state, _PF)
         if _am:
             _sm, _changed = list(_sm) + _am, True
     except Exception as e:  # noqa: BLE001 — the admin queue never blocks the app

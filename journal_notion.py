@@ -217,17 +217,20 @@ def strip_hints(answers: dict) -> dict:
     return answers
 
 
-def read_entries(n: Notion, m: dict, since: date, skip_edited: dict | None = None) -> list[dict]:
+def read_entries(n: Notion, m: dict, since: date, skip_edited: dict | None = None,
+                 skip_days: set | frozenset | None = None) -> list[dict]:
     """Day pages you wrote straight into the Notion journal (on/after `since`): your answers under each prompt,
     matched to the app's questions. Stops at the app's own section. `skip_edited` {page id: last_edited_time}
-    skips pages unchanged since the last import. Returns [{date, page, edited, created, answers, mood_word}]."""
+    skips pages unchanged since the last import. `skip_days` (ISO dates) skips days you journaled in the app: the
+    app's entry wins there anyway, so their page bodies aren't fetched (one Notion read per day saved).
+    Returns [{date, page, edited, created, answers, mood_word}]."""
     if not m["date"]:
         return []
-    out, skip_edited = [], skip_edited or {}
+    out, skip_edited, skip_days = [], skip_edited or {}, skip_days or ()
     body = {"filter": {"property": m["date"], "date": {"on_or_after": since.isoformat()}}, "page_size": 20}
     for page in n.req("POST", f"/databases/{m['db']}/query", json=body).get("results", []):
         start = ((page.get("properties", {}).get(m["date"]) or {}).get("date") or {}).get("start")
-        if not start or skip_edited.get(page["id"]) == page.get("last_edited_time"):
+        if not start or skip_edited.get(page["id"]) == page.get("last_edited_time") or start[:10] in skip_days:
             continue
         answers, cur, extra = {}, None, []
         for b in n.children(page["id"]):
