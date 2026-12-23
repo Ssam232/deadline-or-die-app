@@ -137,9 +137,9 @@ PROFILES.update({
         WHEEL=("twin", "#2e3036", 5), LAMP="slim", EXH="single",   # S660: a kei mid-engine roadster, cockpit forward, hoops, engine cover
         L=3.395, H=1.18, WB=2.285, FO=0.6, TD=0.58, SILL=0.15, OPEN=True, MID=True,
         OUT=[(0.04, 0.2, "c"), (0.0, 0.36), (0.04, 0.52), (0.3, 0.62), (0.75, 0.72), (1.1, 0.8, "c"),
-             (1.42, 1.02, "c"), (1.48, 1.02, "c"), (1.6, 0.86, "c"), (2.6, 0.88), (3.0, 0.9), (3.32, 0.86, "c"),
+             (1.3, 0.85, "c"), (2.05, 0.86), (2.45, 0.92), (2.9, 0.92), (3.32, 0.86, "c"),
              (3.395, 0.7), (3.39, 0.4), (3.35, 0.22, "c")],
-        DLO=[(1.15, 0.82), (1.4, 1.0), (1.46, 1.0), (1.25, 0.82)],
+        DLO=[(1.12, 0.82), (1.5, 1.15), (1.57, 1.15), (1.3, 0.85)],
         B=None, DOORS=[1.15, 2.2], BELT=0.82, HEAD=(0.05, 0.38, 0.52, 0.58), TAIL=(3.25, 3.395, 0.72, 0.82),
         HOOD=(0.3, 1.0), ROOF=None, DECK=3.2, CAP=None, HOOPS=(2.15, 2.35), HOOP_Z=1.1,
         INTAKE=[(2.3, 0.7), (2.6, 0.74), (2.58, 0.45), (2.32, 0.44)]),
@@ -714,7 +714,10 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
             if abs(x_ - wx) < arch:
                 return min(sill - 6, wy - (arch ** 2 - (x_ - wx) ** 2) ** .5 - 4)
         return sill - 6
+    in_f = sorted(q[0] for q in p["INTAKE"]) if p.get("INTAKE") else None
     for k_, f_ in enumerate(p["DOORS"]):
+        if in_f and in_f[0] - .03 < f_ < in_f[-1] + .03:
+            f_ = in_f[0] - .03  # the door ends where the side intake starts
         x_ = P(f_, 0)[0]
         ye = _seam_end(x_)
         g.append(f'<path d="M{x_:.1f},{belt_y + 1:.1f} L{x_ + (1.5 if k_ == 0 else -1.5):.1f},{ye:.1f}" stroke="#0b0c0e" stroke-opacity=".72" stroke-width="1.1" stroke-linecap="round"/>'
@@ -871,7 +874,8 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
         g.append(f'<path d="M{rx + arch:.1f},{sill + 1:.1f} L{fx - arch:.1f},{sill + 1:.1f}" stroke="{dark}" stroke-width="4"/>')
     if aero >= 3 or gt3:
         cx_, cy_ = P(0.05, 0.45)
-        g.append(f'<path d="M{cx_ - 10:.1f},{cy_ - 4:.1f} l12,-2 l-2,4 Z M{cx_ - 8:.1f},{cy_ + 3:.1f} l11,-1 l-2,4 Z" fill="#1b1c20"/>')
+        g.append(f'<path d="M{cx_ - 9:.1f},{cy_ - 2:.1f} l11,-2.2 M{cx_ - 7:.1f},{cy_ + 4:.1f} l10,-1.6" stroke="#1b1c20" '
+                 f'stroke-width="2" stroke-linecap="round"/>')  # canards: thin blades on the bumper corner
     if aero >= 5 or gt3:
         dx_, dy_ = rb[0], rb[1]
         g.append(f'<path d="M{dx_:.1f},{dy_:.1f} L{dx_ + 30:.1f},{dy_:.1f} M{dx_ + 6:.1f},{dy_:.1f} L{dx_ + 2:.1f},{dy_ + 6:.1f} '
@@ -885,24 +889,26 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
     dark = "#2a2c32"  # wings, splitters and skirts: carbon that still reads on a dark page
     if p.get("DECK"):
         dx, dy = P(p["DECK"], _z_at(p, p["DECK"]))
+        _surf = lambda x_: P((front - x_) / K, _z_at(p, (front - x_) / K))[1]  # top of the body at this x
         tier = max(aero, int(p.get("WING", 0)))
         if tier == 2:
             g.append(f'<path d="M{dx - 12:.1f},{dy + 1:.1f} L{dx + 14:.1f},{dy - 3:.1f} L{dx + 16:.1f},{dy + 1:.1f} Z" fill="{dark}"/>')
         elif tier == 3:
-            g.append(f'<rect x="{dx - 16:.1f}" y="{dy - 11:.1f}" width="36" height="4" rx="2" fill="{dark}"/>'
-                     f'<rect x="{dx - 16:.1f}" y="{dy - 11:.1f}" width="36" height="1.2" rx=".6" fill="#fff" opacity=".18"/>'
-                     f'<rect x="{dx - 6:.1f}" y="{dy - 7:.1f}" width="3" height="8" fill="{dark}"/>'
-                     f'<rect x="{dx + 9:.1f}" y="{dy - 7:.1f}" width="3" height="8" fill="{dark}"/>')
+            wx0 = max(dx - 16, rear + 3)  # the wing stays over the boot lid
+            for px_ in (wx0 + 9, wx0 + 24):
+                g.append(f'<rect x="{px_:.1f}" y="{dy - 8:.1f}" width="3" height="{_surf(px_) - dy + 9:.1f}" fill="{dark}"/>')
+            g.append(f'<rect x="{wx0:.1f}" y="{dy - 11:.1f}" width="36" height="4" rx="2" fill="{dark}"/>'
+                     f'<rect x="{wx0:.1f}" y="{dy - 11:.1f}" width="36" height="1.2" rx=".6" fill="#fff" opacity=".18"/>')
         elif tier >= 4:
             big = tier >= 5
             ty_ = dy - (19 if big else 15)
             span = 54 if big else 44
-            x_l = dx - 26
+            x_l = max(dx - 26, rear + 2)  # over the boot, not hanging off the back
             g.append(f'<path d="M{x_l:.1f},{ty_:.1f} L{x_l + span:.1f},{ty_ - 3:.1f} L{x_l + span:.1f},{ty_ + 2:.1f} L{x_l:.1f},{ty_ + 4:.1f} Z" '
                      f'fill="{dark}" stroke="#8a8f99" stroke-width=".7"/>'
                      f'<rect x="{x_l - 2:.1f}" y="{ty_ - 5:.1f}" width="3" height="13" fill="{dark}"/>'
-                     f'<path d="M{dx - 6:.1f},{ty_ + 2:.1f} Q{dx - 10:.1f},{dy - 6:.1f} {dx:.1f},{dy:.1f}" stroke="{dark}" stroke-width="3" fill="none"/>'
-                     f'<path d="M{dx + 10:.1f},{ty_ + 1:.1f} Q{dx + 6:.1f},{dy - 6:.1f} {dx + 16:.1f},{dy:.1f}" stroke="{dark}" stroke-width="3" fill="none"/>')
+                     + "".join(f'<path d="M{px_:.1f},{ty_ + 3:.1f} L{px_ + 1.5:.1f},{_surf(px_ + 1.5) + 1:.1f}" stroke="{dark}" '
+                               f'stroke-width="3" stroke-linecap="square"/>' for px_ in (x_l + 13, x_l + span - 17)))
     # exhaust → intercooler → anti-lag flames
     ey_ = rb[1] - 7
     exh = p.get("EXH", "single")
