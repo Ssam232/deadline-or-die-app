@@ -118,7 +118,7 @@ def test_whole_app_login_with_a_slow_notion(tmp_path, monkeypatch):
             {"id": "dash", "type": "callout", "callout": {"rich_text": [{"plain_text": NS.DASHBOARD_MARK}]}}]
     log, lock = [], threading.Lock()
 
-    def req(self, method, path, **kw):
+    def answer(method, path, **kw):
         time.sleep(0.1)
         p = path.split("?")[0]
         with lock:
@@ -136,7 +136,23 @@ def test_whole_app_login_with_a_slow_notion(tmp_path, monkeypatch):
         if method == "POST" and p.endswith("/query"):
             return {"results": []}
         return {"id": "x", "results": []}
-    monkeypatch.setattr(NS.Notion, "req", req)
+    import requests
+
+    class Resp:
+        status_code, headers = 200, {}
+
+        def __init__(self, body):
+            self.body, self.content = body, b"1"
+
+        def json(self):
+            return self.body
+
+    def fake(self, method, url, **kw):  # at the HTTP layer, so it holds even if the app re-imports its modules
+        if not str(url).startswith(NS.API):
+            raise requests.ConnectionError("offline test")
+        kw.pop("headers", None), kw.pop("timeout", None)
+        return Resp(answer(method, str(url)[len(NS.API):], **kw))
+    monkeypatch.setattr(requests.Session, "request", fake)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     import sys as _sys
     _sys.__dict__.pop("_dod_admin_page", None)
