@@ -110,23 +110,64 @@ h3{font-size:var(--fs-xl)!important;font-weight:700}h4{font-size:var(--fs-l)!imp
 .dod-step b{width:24px!important;height:24px!important;font-size:var(--fs-xs)!important;font-family:var(--f-display);font-weight:900}
 .dod-meter{font-size:var(--fs-s)!important;padding:var(--s-2) var(--s-3)!important;border-radius:var(--r-m)!important}
 
-/* ⚡ Quick start: the hero of the morning, five start lights over the pick */
-[class*="st-key-q_express"]{position:relative;border-radius:var(--r-l)!important;padding:var(--s-4)!important;
-  border:1px solid rgba(var(--y-rgb),.35)!important;box-shadow:var(--e-2),0 0 0 1px rgba(var(--y-rgb),.08) inset;
-  background:radial-gradient(120% 140% at 100% 0,rgba(var(--y-rgb),.14),transparent 55%),
-             linear-gradient(180deg,rgba(255,255,255,.03),transparent),var(--card,#12151c)!important;overflow:hidden}
+/* ⚡ Quick start: the hero of the morning. No box inside the box: a lit rail, five start lights, a big pick */
+[class*="st-key-q_express"]{position:relative;border:none!important;border-radius:var(--r-m)!important;
+  padding:var(--s-4) var(--s-4) var(--s-4) var(--s-5)!important;margin:var(--s-2) 0 var(--s-3);box-shadow:none!important;
+  background:linear-gradient(100deg,rgba(var(--y-rgb),.10),rgba(var(--y-rgb),.02) 60%,transparent)!important;overflow:hidden}
+[class*="st-key-q_express"]::after{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--y);
+  box-shadow:0 0 14px rgba(var(--y-rgb),.6)}
 [class*="st-key-q_express"]::before{content:"";position:absolute;right:var(--s-4);top:var(--s-4);width:78px;height:14px;
   background:radial-gradient(circle at 7px 7px,#e10600 5px,transparent 5.5px) 0 0/16px 14px repeat-x;
   filter:drop-shadow(0 0 6px rgba(225,6,0,.7));opacity:.9}
-[class*="st-key-q_express"] .dod-step{font-family:var(--f-display);font-size:var(--fs-l)!important;font-weight:700;
-  letter-spacing:.02em;padding-right:96px;flex-wrap:wrap;row-gap:0}
-[class*="st-key-q_express"] .dod-step span{font-family:var(--f-body);font-size:var(--fs-s);font-weight:400!important;letter-spacing:0;
-  text-transform:none}
-[class*="st-key-q_express"] [data-testid=stMarkdownContainer] strong{font-family:var(--f-display);font-size:var(--fs-l)}
+.dod-qx-k{font-family:var(--f-body);font-size:var(--fs-xs);font-weight:600;text-transform:uppercase;letter-spacing:.12em;
+  color:var(--y);padding-right:96px}
+.dod-qx-k span{color:var(--cap);text-transform:none;letter-spacing:0;font-weight:400}
+.dod-qx-t{font-family:var(--f-display);font-size:var(--fs-2xl);font-weight:800;line-height:1.1;margin:var(--s-2) 0 var(--s-1);
+  color:var(--ink);letter-spacing:-.005em}
+.dod-qx-t b{color:var(--y);font-weight:900}.dod-qx-t span{font-size:var(--fs-s);color:var(--cap);font-weight:400}
+.dod-qx-why{font-size:var(--fs-s);color:var(--cap);margin-bottom:var(--s-3)}
 @media (prefers-reduced-motion:no-preference){
   [class*="st-key-q_express"]::before{animation:dodLights 2.4s steps(1) 1 both}}
 @keyframes dodLights{0%{clip-path:inset(0 100% 0 0)}20%{clip-path:inset(0 80% 0 0)}40%{clip-path:inset(0 60% 0 0)}
   60%{clip-path:inset(0 40% 0 0)}80%{clip-path:inset(0 20% 0 0)}100%{clip-path:inset(0 0 0 0)}}
+@media (max-width:640px){.dod-qx-t{font-size:var(--fs-xl)}}
+
+/* the build-your-own block sits flat under the pick, split by a hairline (no card inside the card) */
+[class*="st-key-q_block"]{border:none!important;background:transparent!important;box-shadow:none!important;border-radius:0!important;
+  padding:var(--s-4) 0 0!important;border-top:1px solid var(--hair-2)!important}
+.dod-step{font-family:var(--f-display);font-weight:700!important;font-size:var(--fs-l)!important}
+.dod-step span{font-family:var(--f-body);font-size:var(--fs-s);letter-spacing:0}
+
+/* a fold inside a card is a row, not another card */
+[data-testid=stExpanderDetails] [data-testid=stExpander] details{border:none!important;border-top:1px solid var(--hair-2)!important;
+  border-radius:0!important;box-shadow:none!important;background:transparent!important}
+[data-testid=stExpanderDetails] [data-testid=stExpander] summary{background:none;padding-left:0!important;min-height:44px}
+[data-testid=stExpanderDetails] [data-testid=stExpanderDetails]{padding-left:0!important;padding-right:0!important}
+
+/* card headers: strong display type, the count quiet */
+[data-testid=stExpander] summary [data-testid=stIconMaterial]{color:var(--y);font-size:1.35em!important;opacity:.95}
+[class*="st-key-card_"] > [data-testid=stExpander] > details > summary p{color:var(--cap)}
+[class*="st-key-card_"] > [data-testid=stExpander] > details > summary p strong{color:var(--ink);font-weight:800!important;
+  font-size:var(--fs-xl)!important;letter-spacing:.015em}
+.dod-mt{font-size:var(--fs-3xl)!important}
+
+/* the right column: calmer. Flat cards, quiet headers, the announcer as a rail, not an alarm box */
+@media (min-width:641px){
+  .st-key-today_grid [data-testid=stColumn]:last-child [data-testid=stExpander] details{box-shadow:none!important;
+    background:rgba(255,255,255,.015)!important;border-color:var(--hair-2)!important}
+  .st-key-today_grid [data-testid=stColumn]:last-child [data-testid=stExpander] summary{background:none}
+  .st-key-today_grid [data-testid=stColumn]:last-child [class*="st-key-card_"] > [data-testid=stExpander] > details > summary p strong{
+    font-size:var(--fs-l)!important}
+}
+.dod-cast{border:none!important;border-left:3px solid var(--hair-2)!important;border-radius:0 var(--r-s) var(--r-s) 0!important;
+  background:rgba(255,255,255,.025)!important;padding:var(--s-2) var(--s-3)!important}
+.dod-cast.live{border-left-color:#e10600!important;background:linear-gradient(90deg,rgba(225,6,0,.10),transparent 80%)!important}
+.dod-cast.won{border-left-color:var(--t,#2ec4b6)!important}
+
+/* inline Material Symbols in HTML */
+.dod-ms{font-family:'Material Symbols Rounded';font-style:normal;font-weight:400;font-size:1.15em;line-height:1;
+  vertical-align:-.2em;display:inline-block;letter-spacing:normal;text-transform:none;white-space:nowrap;
+  font-feature-settings:'liga';-webkit-font-feature-settings:'liga';opacity:.9}
 
 /* ── mission rows and the next-up banner ── */
 .dod-mrow{border-radius:var(--r-m)!important;padding:var(--s-3) var(--s-4)!important;margin-bottom:var(--s-2)!important;
@@ -187,6 +228,18 @@ h3{font-size:var(--fs-xl)!important;font-weight:700}h4{font-size:var(--fs-l)!imp
 [data-testid=stAlert]{border-radius:var(--r-m)!important}
 [data-testid=stToast]{border-radius:var(--r-m)!important;box-shadow:var(--e-3)!important;border:1px solid var(--line)}
 
+/* ── phone tab bar: all nine fit, icon over a short label ── */
+@media (max-width:640px){
+  .st-key-nav > div > [role=tablist]{justify-content:space-between!important;gap:0!important;padding:4px 2px calc(4px + env(safe-area-inset-bottom))!important;
+    background:rgba(10,10,12,.92)!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--hair-2)}
+  .st-key-nav > div > [role=tablist] [role=tab]{flex:1 1 0!important;min-width:0!important;height:52px!important;padding:0 1px!important;
+    border-radius:var(--r-s)!important}
+  .st-key-nav > div > [role=tablist] [role=tab] p{display:flex;flex-direction:column;align-items:center;gap:1px;
+    font-size:10px!important;font-weight:600;letter-spacing:0;line-height:1.1;max-width:100%;overflow:hidden}
+  .st-key-nav > div > [role=tablist] [role=tab] p [role=img]{font-size:22px!important;vertical-align:0!important}
+  .st-key-nav > div > [role=tablist] [role=tab][aria-selected=true] p{color:var(--y)}
+}
+
 /* ── phone: thumb-sized everything ── */
 @media (max-width:640px){
   .dod-hero h1{font-size:var(--fs-2xl)!important}
@@ -199,6 +252,42 @@ h3{font-size:var(--fs-xl)!important;font-weight:700}h4{font-size:var(--fs-l)!imp
   [data-testid^=stBaseButton],[data-testid=stExpander] details,[data-baseweb=tab]{transition:none!important}
 }
 """
+
+
+# Emoji that open a label → the Material Symbol that replaces it on screen (the stored text keeps its emoji).
+EMOJI_ICON = {
+    "🏁": "sports_score", "✅": "task_alt", "📚": "local_library", "🎯": "track_changes", "📒": "menu_book",
+    "🔧": "build", "🏎️": "sports_motorsports", "🎰": "casino", "⚙️": "settings", "📋": "list_alt", "➕": "add_circle",
+    "🧑‍🔧": "engineering", "🗺️": "flag", "🔎": "search", "🎨": "palette", "🩹": "healing", "🧾": "receipt_long",
+    "🚨": "emergency", "🕘": "schedule", "🔁": "repeat", "📥": "inbox", "📝": "edit_note", "📜": "history",
+    "📖": "auto_stories", "📓": "book_5", "💰": "payments", "💬": "forum", "🏢": "apartment", "🏆": "emoji_events",
+    "⭐": "star", "☀️": "wb_sunny", "⏱️": "timer", "⏰": "alarm", "🚦": "traffic", "📍": "location_on", "👥": "groups",
+    "🧑‍✈️": "groups", "💀": "skull", "🔔": "notifications", "✏️": "edit", "📌": "push_pin", "🛡️": "shield",
+    "📨": "mail", "🧠": "psychology", "📄": "description", "📊": "monitoring", "💪": "fitness_center",
+    "🧺": "local_laundry_service", "⛽": "local_gas_station", "🗓️": "calendar_month", "📦": "inventory_2",
+    "👑": "workspace_premium", "🎲": "casino", "🃏": "playing_cards", "🔥": "local_fire_department",
+}
+_BY_LEN = sorted(EMOJI_ICON, key=len, reverse=True)
+
+
+def split_icon(label: str) -> tuple[str, str | None]:
+    """'📋 **Open tasks**' → ('**Open tasks**', ':material/list_alt:'). Labels with no mapped lead emoji pass through."""
+    for e in _BY_LEN:
+        for lead in (e, e.replace("\ufe0f", "")):
+            if lead and label.startswith(lead + " "):
+                return label[len(lead) + 1:], f":material/{EMOJI_ICON[e]}:"
+    return label, None
+
+
+def icon_label(label: str) -> str:
+    """For pills, tabs and buttons: the lead emoji becomes a Material icon in the label itself."""
+    rest, icon = split_icon(str(label))
+    return f"{icon} {rest}" if icon else str(label)
+
+
+def ms(name: str) -> str:
+    """A Material Symbol inside HTML (the font Streamlit already loads for :material: icons)."""
+    return f"<i class='dod-ms' aria-hidden='true'>{name}</i>"
 
 
 def css() -> str:

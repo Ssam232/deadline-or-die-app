@@ -2596,7 +2596,8 @@ def fold(k: str, label: str, default: bool = True, card: bool = False):
         folds[k] = cur  # you just opened/closed it
         save_state(state)
     # always hand Streamlit the state it's already in: a changed `expanded` would snap it back
-    return st.expander(label, expanded=folds.get(k, default), key=wk, on_change="rerun")
+    label, icon = DS.split_icon(label)  # the lead emoji shows as a Material icon
+    return st.expander(label, expanded=folds.get(k, default), key=wk, on_change="rerun", icon=icon)
 
 
 def _open(e) -> bool:
@@ -4169,12 +4170,11 @@ def render_express(state: dict, today, fk: int) -> None:
     it = p["item"]
     nx_ = (it.get("next_step") or "").strip()
     with st.container(border=True, key=f"q_express{fk}"):
-        st.markdown("<div class='dod-step'><b>⚡</b> Quick start <span style='font-weight:400;color:#8b909c'>"
-                    "· or build your own below</span></div>", unsafe_allow_html=True)
-        st.markdown(f"🎯 **{min_label(p['minutes'])}** on **{html.escape(it['title'])}**"
-                    + ("" if p["kind"] == "task" else " <span style='color:#8b909c'>· to-do</span>")
-                    + f"<div style='font-size:var(--fs-s,.875rem);color:#8b909c'>Picked because it's {html.escape(p['why'])}"
-                    + (f" · 📍 first: {html.escape(nx_[:80])}" if nx_ else "") + "</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='dod-qx-k'>{DS.ms('bolt')} Quick start <span>· or build your own below</span></div>"
+                    f"<div class='dod-qx-t'><b>{min_label(p['minutes'])}</b> on {html.escape(it['title'])}"
+                    + ("" if p["kind"] == "task" else " <span>· to-do</span>") + "</div>"
+                    + f"<div class='dod-qx-why'>Picked because it's {html.escape(p['why'])}"
+                    + (f" · first: {html.escape(nx_[:80])}" if nx_ else "") + "</div>", unsafe_allow_html=True)
         c1, c2 = st.columns(2)
         go_now = c1.button(":material/play_arrow: Lock in and start now", type="primary", use_container_width=True, key=f"qx_now{fk}",
                            help="Qualifies the day with this block and starts its timer")
@@ -4279,7 +4279,7 @@ def render_qualify_form(state: dict) -> None:
         sug_t = _sug_due_picker(sug, opts, fk) if sug else {}
         st.markdown("<div style='font-size:var(--fs-s,.875rem);color:#8b909c;margin:.4rem 0 .1rem'>New task</div>",
                     unsafe_allow_html=True)
-        st.pills("Quick add", [x[0] for x in Q.TEMPLATES], key=f"q_tpl{fk}", selection_mode="single",
+        st.pills("Quick add", [x[0] for x in Q.TEMPLATES], format_func=DS.icon_label, key=f"q_tpl{fk}", selection_mode="single",
                  label_visibility="collapsed", on_change=_q_tpl, args=(f"q_tpl{fk}", state))
         queue_slot = st.container(key=f"q_queue{fk}")  # queued tasks sit right above the box you type in
         with st.form(f"q_form{fk}", clear_on_submit=True, border=False, enter_to_submit=True):
@@ -5009,9 +5009,9 @@ def render_today(state: dict) -> None:
                     mins_left = int(left.total_seconds() // 60)
                     urgent = mins_left <= 30
                     st.markdown(
-                        f"<div class='dod-mh'><div class='dod-mt'>🚦 Qualify by {stt['deadline']:%I:%M %p}</div>".replace("by 0", "by ")
+                        f"<div class='dod-mh'><div class='dod-mt'>" + DS.ms('traffic') + f" Qualify by {stt['deadline']:%I:%M %p}</div>".replace("by 0", "by ")
                         + f"<div class='dod-mb' style='color:{'#ff6a5c' if urgent else 'var(--muted)'}'>{fmt_left(left)} left</div></div>"
-                        f"<div class='dod-pills'><span>⛽ <b>+{c['qualify_fuel']}</b> fuel</span>"
+                        f"<div class='dod-pills'><span>{DS.ms('local_gas_station')} <b>+{c['qualify_fuel']}</b> fuel</span>"
                         f"<span>Miss it: the safety car picks (−{c['qualify_penalty']})</span></div>", unsafe_allow_html=True)
                 else:
                     if daily.peek_day(state, gd_).get("excused"):
@@ -5729,15 +5729,15 @@ def render_commitments_manage(state: dict) -> None:
 # ── Today: up next · your goals · the car ──
 # Where a tap or a notification can land: section → (tab, the element to scroll to, the fold to open, extra state)
 JUMPS = {
-    "mission": ("🏁 Today", "tg_today", "live_card", {}),
-    "timer": ("🏁 Today", "tg_timer", "timer", {}),
-    "dailies": ("🏁 Today", "tg_dailies", "dailies", {}),
-    "commit": ("🏁 Today", "tg_commit", "commitments", {}),
-    "crew": ("🏁 Today", "tg_crew", "crew", {}),
-    "journal": ("📒 Log", None, None, {"stats_view": "📓 Journal"}),
-    "tasks": ("✅ Tasks", None, "tasks_open", {}),
-    "goals": ("🎯 Goals", None, None, {}),
-    "race": ("🏎️ Race", None, None, {}),
+    "mission": (":material/sports_score: Today", "tg_today", "live_card", {}),
+    "timer": (":material/sports_score: Today", "tg_timer", "timer", {}),
+    "dailies": (":material/sports_score: Today", "tg_dailies", "dailies", {}),
+    "commit": (":material/sports_score: Today", "tg_commit", "commitments", {}),
+    "crew": (":material/sports_score: Today", "tg_crew", "crew", {}),
+    "journal": (":material/menu_book: Log", None, None, {"stats_view": "📓 Journal"}),
+    "tasks": (":material/task_alt: Tasks", None, "tasks_open", {}),
+    "goals": (":material/track_changes: Goals", None, None, {}),
+    "race": (":material/sports_motorsports: Race", None, None, {}),
 }
 
 
@@ -5974,13 +5974,13 @@ def render_up_next(state: dict) -> None:
     if stt["rest"] or stt["bailout"]:
         return
     if not stt["qualified"]:
-        if stt["optional"] or n_ >= stt["deadline"] or st.session_state.get("nav", "🏁 Today") == "🏁 Today":
+        if stt["optional"] or n_ >= stt["deadline"] or st.session_state.get("nav", ":material/sports_score: Today") == ":material/sports_score: Today":
             return  # (on Today the qualifying card itself is right there)
         c1, c2 = st.columns([3, 1], vertical_alignment="center")
         c1.markdown(f"<div class='dod-next slim'><div class='k'>🚦 Qualify by {stt['deadline']:%I:%M %p}".replace("by 0", "by ")
                     + f" · {fmt_left(stt['deadline'] - n_)} left</div></div>", unsafe_allow_html=True)
         c2.button("Lock in →", key="upn_q", type="primary", use_container_width=True, on_click=_go_tab,
-                  args=("🏁 Today", "mission"))
+                  args=(":material/sports_score: Today", "mission"))
         return
     tm = state.get("timer")
     if tm and not os.getenv("DOD_ALL_TABS"):
@@ -6250,7 +6250,7 @@ def render_goals_today(state: dict) -> None:
                         st.rerun()
                     else:
                         st.toast("Too late to book today. Plan tomorrow in the Goals tab.")
-            st.button("Open the roadmaps →", key="goals_open", type="tertiary", on_click=_go_tab, args=("🎯 Goals",))
+            st.button("Open the roadmaps →", key="goals_open", type="tertiary", on_click=_go_tab, args=(":material/track_changes: Goals",))
 
 
 def render_car_card(state: dict) -> None:
@@ -6277,7 +6277,7 @@ def render_car_card(state: dict) -> None:
             f"<span>📦 rare {'NEXT' if not left else f'≤{left}'}</span></div>"
             + (f"<div class='why'>{html.escape('; '.join(reasons))}</div>" if reasons else "") + "</div>",
             unsafe_allow_html=True)
-        st.button("Garage →", key="car_garage", type="tertiary", on_click=_go_tab, args=("🔧 Garage",))
+        st.button("Garage →", key="car_garage", type="tertiary", on_click=_go_tab, args=(":material/build: Garage",))
 
 
 def render_season_card(state: dict) -> None:
@@ -6384,13 +6384,13 @@ def _shield_strip(state: dict, n_: datetime) -> None:
     held = SH.held_total(state)
     if held:
         until = min(parse_dt(h["until"]) for h in state["held"])
-        bits.append(f"<span class='hot'>🛡️ <b>{held}</b> held · finish one task by {until:%a %I:%M %p}".replace(" 0", " ")
+        bits.append(f"<span class='hot'>{DS.ms('shield')} <b>{held}</b> held · finish one task by {until:%a %I:%M %p}".replace(" 0", " ")
                     + " and it's cancelled</span>")
     offer = SH.comeback_offer(state, n_)
     if offer:
-        bits.append(f"<span class='hot'>🔥 Comeback: your first finish today wins back <b>+{offer}</b></span>")
+        bits.append(f"<span class='hot'>{DS.ms('local_fire_department')} Comeback: your first finish today wins back <b>+{offer}</b></span>")
     if state.get("shields"):
-        bits.append(f"<span>🛡️ Streak shields <b>{state['shields']}</b>/{SH.SHIELD_MAX}</span>")
+        bits.append(f"<span>{DS.ms('shield')} Streak shields <b>{state['shields']}</b>/{SH.SHIELD_MAX}</span>")
     if bits:
         st.markdown("<div class='dod-pills dod-shield'>" + "".join(bits) + "</div>", unsafe_allow_html=True)
 
@@ -6813,7 +6813,7 @@ def render_quick_add(state: dict, key: str = "qa", boxed: bool = True) -> None:
                                                 "v": st.session_state.get(f"{key}_draft", {}).get("v", 0) + 1}
         if st.session_state.get(f"{key}_draft"):
             _draft_editor(state, key)
-        st.pills("Presets", [x[0] for x in Q.TEMPLATES], key=f"{key}_tpls", selection_mode="single",
+        st.pills("Presets", [x[0] for x in Q.TEMPLATES], format_func=DS.icon_label, key=f"{key}_tpls", selection_mode="single",
                  label_visibility="collapsed", on_change=_tpl_pick, args=(key,))
 
 
@@ -7617,7 +7617,7 @@ f();setInterval(f,500);
         with c2:
             with st.container(key="bar_norm"):
                 st.button("Timer", key="float_open", use_container_width=True, on_click=_go_tab,
-                          args=("🏁 Today", "timer"), help="Jump to the full timer: pause, extend, pit, stop")
+                          args=(":material/sports_score: Today", "timer"), help="Jump to the full timer: pause, extend, pit, stop")
             with st.container(key="bar_end", horizontal=True, gap="small"):
                 if st.button(":material/waves: Keep going", key="bar_flow", help=f"Keep going (+{FLOW_STEP} min, or the next flow check-in)"):
                     timer_keep_going(state)
@@ -7625,7 +7625,7 @@ f();setInterval(f,500);
                 if st.button(":material/stop: Stop", key="bar_stop", help="Stop & log"):
                     if not timer_stop_log(state):  # long past the flag: answer on the timer itself
                         st.session_state["tm_over_ask"] = True
-                        _go_tab("🏁 Today", "timer")
+                        _go_tab(":material/sports_score: Today", "timer")
                     st.rerun(scope="app")
 
 
@@ -9951,7 +9951,7 @@ st.markdown(f"<div class='dod-hero'><h1>Deadline or Die</h1><p>{greet}, {html.es
             + (" Open day today: anything you finish pays a 20% bonus."
                if now().weekday() in DANGER_DAYS else "") + "</p>" + crew_strip_html(state) + "</div>",
             unsafe_allow_html=True)
-if st.session_state.get("nav", "🏁 Today") == "🏁 Today" or os.getenv("DOD_ALL_TABS"):  # the words on the wall: Today only
+if st.session_state.get("nav", ":material/sports_score: Today") == ":material/sports_score: Today" or os.getenv("DOD_ALL_TABS"):  # the words on the wall: Today only
     _q, _who = CR.quote_of_day(now().date())
     st.markdown(f"<div class='dod-quote top'>“{html.escape(_q)}”<span>— {html.escape(_who)}</span></div>",
                 unsafe_allow_html=True)
@@ -10056,7 +10056,7 @@ lvl = level_of(state["xp"])
 
 open_tasks = sorted([t for t in state["tasks"] if t["status"] == "open"], key=lambda t: t["deadline"])
 tab_today, tab_tasks, tab_reading, tab_goals, tab_stats, tab_garage, tab_race, tab_lounge, tab_set = st.tabs(
-    ["🏁 Today", "✅ Tasks", "📚 Reading list", "🎯 Goals", "📒 Log", "🔧 Garage", "🏎️ Race", "🎰 Lounge", "⚙️ Settings"],
+    [":material/sports_score: Today", ":material/task_alt: Tasks", ":material/local_library: Reading", ":material/track_changes: Goals", ":material/menu_book: Log", ":material/build: Garage", ":material/sports_motorsports: Race", ":material/casino: Lounge", ":material/settings: Settings"],
     key="nav", on_change="ignore" if os.getenv("DOD_ALL_TABS") else "rerun")  # remembers the open tab; only it runs
 
 # ── Today: the cockpit. Do-now on the left, instruments on the right; stacks on a phone. ──
