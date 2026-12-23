@@ -279,7 +279,9 @@ def _make_page(n: Notion, parent: str, title: str, emoji: str, note: str) -> str
     })["id"]
 
 
-def ensure_workspace(n: Notion, parent_page: str) -> dict:
+def ensure_workspace(n: Notion, parent_page: str, dress=None) -> dict:
+    """Find (or build) the app's pages and Tasks table under the parent page. `dress(n, db)` replaces the Tasks
+    table's column check (the app runs it in the background)."""
     parent = clean_id(parent_page)
     ids = {}
     for b in n.children(parent):
@@ -297,7 +299,7 @@ def ensure_workspace(n: Notion, parent_page: str) -> dict:
         ids["dashboard"] = _make_dashboard(n, parent)
     if "tasks_db" not in ids:
         ids["tasks_db"] = n.req("POST", "/databases", json=_tasks_db_schema(parent))["id"]
-    _dress_db(n, ids["tasks_db"])
+    (dress or _dress_db)(n, ids["tasks_db"])
     if "save_page" not in ids:
         ids["save_page"] = _make_page(n, parent, SAVE_PAGE_TITLE, "💾",
                                       "Game save. Don't edit by hand — the app overwrites it.")

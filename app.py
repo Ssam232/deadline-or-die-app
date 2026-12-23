@@ -427,10 +427,37 @@ def swr(ttl: int):
             finally:
                 S["busy"].discard(key)
 
+        def warm(*args) -> None:
+            """Start a first-ever fetch in the background now (a cold server), so the page's own call later
+            only waits for what's left of it, and several of these run at once instead of one after another."""
+            S, key = _swr_store(), (name,) + args
+            first = S.setdefault("first", {})
+            with S["lock"]:
+                if key in S["data"] or key in first:
+                    return
+                ev = first[key] = threading.Event()
+
+            def run():
+                try:
+                    val = fn(*args)
+                    with S["lock"]:
+                        S["data"].setdefault(key, (time.time(), val))
+                except Exception:  # noqa: BLE001 — the page's own call tries again and reports it as before
+                    pass
+                finally:
+                    ev.set()
+                    first.pop(key, None)
+            threading.Thread(target=run, daemon=True).start()
+
         def wrapper(*args):
             S, key = _swr_store(), (name,) + args
             hit = S["data"].get(key)
             if hit is None:
+                ev = S.get("first", {}).get(key)
+                if ev is not None and ev.wait(90):  # already being fetched (warm): wait for it, don't fetch twice
+                    hit = S["data"].get(key)
+                    if hit is not None:
+                        return copy.deepcopy(hit[1])
                 val = fn(*args)  # first time: nothing to show yet, so wait for it
                 with S["lock"]:
                     S["data"][key] = (time.time(), val)
@@ -448,7 +475,7 @@ def swr(ttl: int):
             with S["lock"]:
                 for k_ in [k_ for k_ in S["data"] if k_[0] == name]:
                     S["data"].pop(k_, None)
-        wrapper.clear = clear
+        wrapper.clear, wrapper.warm = clear, warm
         wrapper.__name__, wrapper.__doc__ = name, fn.__doc__
         return wrapper
     return deco
@@ -456,7 +483,15 @@ def swr(ttl: int):
 
 @st.cache_resource(show_spinner="Setting up your Notion workspace…")
 def _workspace(token: str, parent: str) -> dict:
-    return ensure_workspace(Notion(token), parent)
+    # the Tasks table's column check (one write) runs in the background: nothing here needs its answer, and a
+    # save that beats it to a new column retries after adding the columns (see _push_tasks)
+    return ensure_workspace(Notion(token), parent, dress=lambda n_, db_: threading.Thread(
+        target=_safe, args=(_dress_tasks_db, token, db_), daemon=True).start())
+
+
+def _dress_tasks_db(token: str, db: str) -> None:
+    from notion_store import _dress_db
+    _dress_db(Notion(token), db)
 
 
 @st.cache_data(ttl=2400, show_spinner=False)
@@ -924,11 +959,11 @@ def _journal_read_args(state: dict, days: int = 7) -> tuple | None:
              if isinstance(e, dict) for pm in [e.get("pm") or {}] if pm.get("notion_source") and pm.get("notion_page")}
     in_app = frozenset(k for k, e in (state.get("journal") or {}).items()  # the app's entry wins on these days,
                        if isinstance(e, dict) and e.get("pm") and not e["pm"].get("notion_source"))  # so skip reading them
-    return jc[0], _journal_map(*jc), now().date() - timedelta(days=days), known, in_app
+    return jc, now().date() - timedelta(days=days), known, in_app
 
 
-def _journal_read(token: str, jm: dict, since: date, known: dict, in_app: frozenset) -> list[dict]:
-    return JN.read_entries(Notion(token), jm, since, known, in_app)
+def _journal_read(jc: tuple, since: date, known: dict, in_app: frozenset) -> list[dict]:
+    return JN.read_entries(Notion(jc[0]), _journal_map(*jc), since, known, in_app)
 
 
 def import_notion_journal(state: dict, days: int = 7, pf: SP.Prefetch | None = None) -> list[str]:
@@ -1316,6 +1351,29 @@ def admin_inbox(state: dict, pf: SP.Prefetch | None = None) -> list[tuple[str, s
     _beat_async(n, page, info, {"at": now().isoformat(), "rev": state.get("rev"),
                                 "applied": sum(m[0] == "success" for m in msgs)})
     return msgs
+
+
+def _warm_cold_caches(state: dict) -> None:
+    """⚡ On a cold server (just woken or just updated) the first screen used to fetch the Notion boards, the journal
+    table and Zotero one after another. Start all of them now, side by side; each spot on the page then only waits
+    for what's left of its own fetch. On a warm server this does nothing (everything is already cached)."""
+    try:
+        today = now().date()
+        oc, bc, jc, zc = out_cfg(state), board_cfg(state), journal_cfg(state), zotero_cfg(state)
+        if oc:
+            _board_map.warm(*oc)
+        if bc:
+            _board_map.warm(*bc)
+            _board_range.warm(*bc, today.isoformat(), BOARD_LOOKAHEAD + 1)  # qualifying's board cards
+            _board_range.warm(*bc, (today + timedelta(days=1)).isoformat(), EVENT_LOOKAHEAD)  # coming up
+        if jc:
+            _journal_map.warm(*jc)
+        if zc:
+            _zotero_version.warm(zc[0], zc[1])
+            _zotero_list.warm(*zc)
+            _zotero_reading.warm(*zc)
+    except Exception:  # noqa: BLE001 — warming is only a head start; the page fetches anything missing itself
+        pass
 
 
 def _start_sync_prefetch(state: dict) -> SP.Prefetch | None:
@@ -9694,6 +9752,8 @@ EV.set_profile(PROFILE)
 
 # ⚡ Checking Notion for tasks you added there waits until the page is on screen (bottom of this script)
 _SYNC_LATER = bool(st.session_state.get("_fresh_load") and notion_cfg())  # cleared once it has run
+if _boot is not None and notion_cfg():
+    _warm_cold_caches(state)  # ⚡ a cold server's board / journal / Zotero lookups, side by side
 _PF = _start_sync_prefetch(state) if _SYNC_LATER else None  # ⚡ its Notion reads start now, while the page draws
 sync_msgs = st.session_state.pop("_sync_msgs", [])
 _T_LOADED = time.time()
@@ -11966,7 +12026,12 @@ if _boot is not None and notion_cfg():  # how long this login took, by stage (re
     _pl.append({"at": now().isoformat()[:16], "cold": bool(st.session_state.get("_cold")),
                 "to_data": round(_T_LOADED - _T_SESSION, 1), "to_page": round(time.time() - _T_SESSION, 1)})
     del _pl[:-10]
+render_jump()
+if _boot is not None:  # ⚡ the page is drawn: lights out now. The Notion check below no longer holds up the page
+    _boot.empty()      # (it makes no page elements, so a tap during it waits for it and is never lost)
+    st.session_state["_booted"] = True
 if _SYNC_LATER:
+    _T_SYNC = time.time()
     st.session_state.pop("_fresh_load", None)
     try:
         _sm, _changed = sync_from_notion(state, _PF)
@@ -11984,12 +12049,10 @@ if _SYNC_LATER:
             _sm, _changed = list(_sm) + _am, True
     except Exception as e:  # noqa: BLE001 — the admin queue never blocks the app
         note_sync_errors([f"admin queue: {e}"])
+    if _boot is not None and notion_cfg() and state.get("perf_log"):
+        state["perf_log"][-1]["sync"] = round(time.time() - _T_SYNC, 1)  # how long the after-paint check took
     if _changed:
         save_state(state)
     if _sm or _changed:
         st.session_state["_sync_msgs"] = _sm
         st.rerun()
-render_jump()
-if _boot is not None:  # everything is on the page and synced: lights out
-    _boot.empty()
-    st.session_state["_booted"] = True

@@ -387,6 +387,7 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
         if pl:
             print("::notice title=login speed::" + " | ".join(
                 f"{x.get('at', '')[5:]} {'cold ' if x.get('cold') else ''}data {x.get('to_data')}s page {x.get('to_page')}s"
+                + (f" sync {x['sync']}s" if x.get("sync") is not None else "")
                 for x in pl))
     except Exception as e_:  # noqa: BLE001
         print(f"::notice title=save freshness::failed ({type(e_).__name__})")
