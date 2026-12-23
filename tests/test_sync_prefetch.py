@@ -164,6 +164,13 @@ def test_whole_app_login_with_a_slow_notion(tmp_path, monkeypatch):
     on = lambda pat: [x for x in log if re.fullmatch(pat, x[1])]  # noqa: E731
     assert not on(r"/blocks/jr\d/children")  # the 7 app-journaled days: their pages weren't opened
     assert all(x[2].startswith("dod-prefetch") for x in on(r"/databases/tasksdb/query") + on(r"/blocks/adminpg/children"))
+    # cold server: the page's own thread only waits on finding the workspace and reading the save; the boards, the
+    # journal table and the Tasks table's column check run on background threads
+    page_calls = [x for x in log if "scriptThread" in x[2] and x[0] == "GET"]  # (writes: the sync's own repairs)
+    assert [(m, p) for m, p, _ in page_calls] == [("GET", f"/blocks/{parent}/children"), ("GET", "/blocks/savepg/children")]
+    assert any(m == "PATCH" and p == "/databases/tasksdb" for m, p, _ in log)  # the column check still happens
+    pl = at.session_state["_state"]["perf_log"][-1]
+    assert "sync" in pl and pl["to_page"] >= 0  # the after-paint check is timed separately from the page
     finds = [x for x in on(rf"/blocks/{parent}/children") if x[2].startswith("dod-prefetch")]
     assert len(finds) == 1  # the first visit on this server finds the Admin page
 
@@ -174,3 +181,24 @@ def test_whole_app_login_with_a_slow_notion(tmp_path, monkeypatch):
     assert again == finds  # the second visit doesn't look the Admin page up again
     assert len([x for x in on(r"/blocks/adminpg/children") if x[0] == "GET"]) == 2  # it does read the queue, once a visit
     _sys.__dict__.pop("_dod_admin_page", None)
+
+
+def test_workspace_column_check_can_be_handed_off():
+    import notion_store as NS
+    calls = []
+
+    class N:
+        def children(self, pid):
+            return [{"id": "t", "type": "child_database", "child_database": {"title": NS.TASKS_DB_TITLE}},
+                    {"id": "s", "type": "child_page", "child_page": {"title": NS.SAVE_PAGE_TITLE}},
+                    {"id": "g", "type": "child_page", "child_page": {"title": NS.NAG_PAGE_TITLE}},
+                    {"id": "d", "type": "callout", "callout": {"rich_text": [{"plain_text": NS.DASHBOARD_MARK}]}}]
+
+        def req(self, method, path, json=None):
+            calls.append((method, path))
+            return {}
+    handed = []
+    ids = NS.ensure_workspace(N(), "0" * 32, dress=lambda n, db: handed.append(db))
+    assert ids["tasks_db"] == "t" and handed == ["t"] and calls == []  # nothing written on the caller's thread
+    NS.ensure_workspace(N(), "0" * 32)
+    assert calls == [("PATCH", "/databases/t")]  # the nagger and admin still check columns inline, as before
