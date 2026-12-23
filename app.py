@@ -81,6 +81,7 @@ import commitments as CM
 import lootbox as LB
 import crew as CR
 import rank as RK
+import todo_sync as TS  # 📝 to-dos mirrored in the Notion Tasks table (rows with no Due date)
 import qpick as QP  # 🎯 the morning's one-tap qualifying pick (also on the Pit Wall)
 import locks as LK
 import pomo as PM
@@ -774,6 +775,8 @@ def _push_tasks_once(n: Notion, ids: dict, state: dict) -> list[str]:
             continue
         if t.get("todo_block") and t["status"] in ("open", "cancelled") and not t.get("sync_page"):
             continue  # 🎯 a block on a to-do stays out of the Notion Tasks table unless you finish the to-do itself
+        if t.get("todo_block") and not t.get("sync_page") and t.get("todo_row"):
+            t["sync_page"] = t.pop("todo_row")  # 📝 finished: the to-do's own Notion row becomes this task's row
         goal = goal_title(state, t.get("goal_id"))
         sig = hashlib.md5(json.dumps(task_props(t, goal), sort_keys=True, default=str).encode()).hexdigest()
         if t.get("_sig") == sig and t.get("sync_page"):
@@ -1411,7 +1414,19 @@ def sync_from_notion(state: dict, pf: SP.Prefetch | None = None) -> tuple[list[t
     seen = {r["page_id"] for r in rows}
     mine = {t["sync_page"]: t for t in state["tasks"] if t.get("sync_page")}
     msgs, changed, no_date = [], False, 0
+    try:  # 📝 rows with no Due date are the to-do list (todo_sync.py)
+        _h, _m, _c = TS.reconcile(n, ids["tasks_db"], [r for r in rows if r["page_id"] not in mine], state, now(), TZ,
+                                  todo_to_task, due_to_dt)
+        msgs += _m
+        changed = changed or _c
+        if _c:  # a to-do that just got a date is a task now
+            mine = {t["sync_page"]: t for t in state["tasks"] if t.get("sync_page")}
+    except Exception as e:  # noqa: BLE001 — the to-do mirror must never block the game's own sync
+        _h = set()
+        note_sync_errors([f"to-do sync: {e}"])
     for r in rows:
+        if r["page_id"] in _h:
+            continue
         t = mine.get(r["page_id"])
         if t is None:
             if r["app_id"] or r["status"] in ("Done", "Failed", "Redeemed"):
@@ -4116,6 +4131,7 @@ def _express_lock(state: dict, today, p: dict, start_now: bool) -> None:
         nx_ = it.get("next_step", "")
         t = todo_to_task(state, it, daily.day_close(state, today, TZ))
         t.update(title=t["from_todo"]["title"], todo_block=True, minutes=mins, origin="todo", next_step=nx_)
+        _keep_todo_row(t)
     else:
         t = next((x for x in state["tasks"] if x["id"] == it["id"] and x["status"] == "open"), None)
         if not t:
@@ -4435,6 +4451,7 @@ def render_qualify_form(state: dict) -> None:
             nx_ = t_["_todo"].get("next_step", "")
             t_ = todo_to_task(state, t_["_todo"], daily.day_close(state, today, TZ))
             t_.update(title=t_["from_todo"]["title"], todo_block=True, minutes=m_, origin="todo", next_step=nx_)
+            _keep_todo_row(t_)
         daily.add_slice(state, today, t_, m_, n_)
     msg = daily.lock_in(state, now(), ids, start_t.strftime("%H:%M"), bank)
     if daily.promise(state, today, promise_ts):  # 🤝 due another day, so today's promise holds it
@@ -6025,9 +6042,19 @@ def todo_to_task(state: dict, d_: dict, due: datetime) -> dict:
     todos = state.get("todos", [])
     pos = next((i for i, x in enumerate(todos) if x["id"] == d_["id"]), len(todos))
     t["from_todo"] = dict(d_, pos=pos)  # so it can go back to the same spot (↩️ send back)
+    if d_.get("notion_page") and not t.get("sync_page"):
+        t["sync_page"] = d_["notion_page"]  # 📝 its Notion row becomes the task's row (no second row)
     state["tasks"].append(t)
     state["todos"] = [x for x in todos if x["id"] != d_["id"]]
     return t
+
+
+def _keep_todo_row(t: dict) -> None:
+    """🎯 A block on a to-do is a stand-in for tonight: the to-do keeps its Notion row (it comes back at midnight).
+    Only if you finish the to-do itself does that row become the finished task's row (see _push_tasks_once)."""
+    pg = t.pop("sync_page", None)
+    if pg:
+        t["todo_row"] = pg
 
 
 def task_to_todo(state: dict, t: dict) -> dict:
@@ -6035,6 +6062,9 @@ def task_to_todo(state: dict, t: dict) -> dict:
     d_ = dict(t.get("from_todo") or {"id": uuid.uuid4().hex[:8], "title": t["title"], "minutes": t.get("minutes"),
                                     "created": t.get("created") or now().isoformat()})
     pos = d_.pop("pos", None)
+    if d_.get("notion_page") and d_["notion_page"] == t.get("sync_page"):
+        for k in ("notion_page", "notion_title", "notion_min"):  # 📝 its old row now records the dropped task
+            d_.pop(k, None)
     d_.pop("done", None)
     d_.pop("done_at", None)
     todos = state.setdefault("todos", [])
@@ -6146,6 +6176,7 @@ def render_todo(state: dict) -> None:
                 if c1.checkbox(d_["title"] + (f" · {min_label(d_['minutes'])}" if d_.get("minutes") else ""),
                                key=f"todo_ck_{d_['id']}"):
                     d_.update(done=True, done_at=now().isoformat())
+                    TS.tombstone(state, d_["id"], "Done")  # 📝 its Notion row follows
                     state["todos"] = [x for x in todos if not x.get("done")] + [x for x in todos if x.get("done")][-20:]
                     save_state(state)
                     flash(f"📝 Ticked off **{d_['title'][:60]}**.")
@@ -6171,6 +6202,7 @@ def render_todo(state: dict) -> None:
                             st.rerun()
                 if c3.button("✕", key=f"todo_x_{d_['id']}", help="Remove (no penalty)"):
                     state["todos"] = [x for x in todos if x["id"] != d_["id"]]
+                    TS.tombstone(state, d_["id"], "Cancelled")  # 📝 its Notion row follows
                     save_state(state)
                     st.rerun()
 

@@ -590,6 +590,8 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
         if len(hit) != 1:
             raise Rejected(f"{len(hit)} to-dos match {ref!r}: " + "; ".join(f"{x['id']} {x['title'][:40]}" for x in hit[:6]))
         save["todos"] = [x for x in todos if x is not hit[0]]
+        import todo_sync as TS
+        TS.tombstone(save, hit[0]["id"], "Done")  # 📝 its Notion row says Done on the next sync
         out["old"] = {"todo": hit[0]}
         out["summary"] = f"to-do removed: {hit[0]['title']}"
         return out

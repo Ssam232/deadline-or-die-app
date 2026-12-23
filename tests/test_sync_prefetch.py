@@ -163,7 +163,8 @@ def test_whole_app_login_with_a_slow_notion(tmp_path, monkeypatch):
     assert at.session_state["_booted"]
     on = lambda pat: [x for x in log if re.fullmatch(pat, x[1])]  # noqa: E731
     assert not on(r"/blocks/jr\d/children")  # the 7 app-journaled days: their pages weren't opened
-    assert all(x[2].startswith("dod-prefetch") for x in on(r"/databases/tasksdb/query") + on(r"/blocks/adminpg/children"))
+    assert all(x[2].startswith("dod-prefetch") for x in on(r"/databases/tasksdb/query")
+               + [y for y in on(r"/blocks/adminpg/children") if y[0] == "GET"])  # (the heartbeat's write is a thread too)
     # cold server: the page's own thread only waits on finding the workspace and reading the save; the boards, the
     # journal table and the Tasks table's column check run on background threads
     page_calls = [x for x in log if "scriptThread" in x[2] and x[0] == "GET"]  # (writes: the sync's own repairs)
