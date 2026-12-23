@@ -6496,6 +6496,15 @@ def _journal_form(state: dict, d, key: str) -> None:
                                       height=84)
             else:
                 ans[k] = st.text_input(q, value=pm.get(k, ""), placeholder=ph, key=f"{key}_{k}", max_chars=240)
+        _po = QP.plan_options(state, now()) if d == J.journal_date(now()) else []
+        _pn = state.get("plan_next") or {}
+        _pk = [f"{k_}:{i_}" for k_, i_, _l in _po]
+        _pl = {f"{k_}:{i_}": l_ for k_, i_, l_ in _po}
+        plan_ = st.selectbox("🎯 Tomorrow's first focus block", _pk, format_func=lambda x: _pl[x],
+                             index=_pk.index(f"{_pn.get('kind')}:{_pn.get('id')}") if _pn.get("date") ==
+                             (d + timedelta(days=1)).isoformat() and f"{_pn.get('kind')}:{_pn.get('id')}" in _pk else None,
+                             placeholder="Pick one: it's waiting as tomorrow morning's one-tap Quick start",
+                             key=f"{key}_plan") if _po else None
         to_q = st.checkbox("Put the first line of “tomorrow” into tomorrow's mission queue", value=True,
                            key=f"{key}_toq")
         paid = pm.get("paid", 0)
@@ -6514,6 +6523,9 @@ def _journal_form(state: dict, d, key: str) -> None:
                                        if js_ == (d - timedelta(days=1)).isoformat() else 1)
             state["journal_streak_day"] = d.isoformat()
             LB.grant(state, "gold", f"📓 {d:%a} journal", now())
+        if plan_ and d == J.journal_date(now()):  # 🎯 tomorrow's Quick start, picked by name
+            k_, i_ = plan_.split(":", 1)
+            state["plan_next"] = {"date": (d + timedelta(days=1)).isoformat(), "kind": k_, "id": i_}
         tmr = next((x.strip(" -•") for x in (ans.get("tomorrow") or "").splitlines() if x.strip()), "")[:120]
         if to_q and tmr and d == J.journal_date(now()):
             p_ = Q.parse(tmr, now() + timedelta(days=1))

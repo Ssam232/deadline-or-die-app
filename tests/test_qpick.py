@@ -165,3 +165,40 @@ def test_app_quick_start_later_uses_last_nights_todo_plan():
         assert not any(d["id"] == "td1" for d in s.get("todos", []))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_block_picked_in_the_journal_wins():
+    s = save([task("a", "Write statement", 1, goal_id="g"), task("b", "GAC: Proposal", 5)],
+             todos=[{"id": "t1", "title": "Honours paper session"}])
+    s["plan_next"] = {"date": "2026-12-23", "kind": "todo", "id": "t1"}
+    p = QP.pick(s, NOW)
+    assert p["item"]["id"] == "t1" and p["why"] == "your plan from last night"
+    s["plan_next"] = {"date": "2026-12-23", "kind": "task", "id": "gone"}  # finished since: fall back
+    assert QP.pick(s, NOW)["item"]["id"] == "a"
+    opts = QP.plan_options(s, NOW)
+    assert opts[0][:2] == ("task", "a") and ("todo", "t1", "📝 Honours paper session") in opts
+
+
+def test_app_journal_picks_tomorrows_block():
+    import shutil
+    import journal as J
+    orig = os.environ.update
+
+    def at_night(**kw):
+        orig(**dict(kw, DOD_TEST_CLOCK="21:00"))
+    os.environ.update = at_night
+    try:
+        at, tmp, today = _run_app()
+    finally:
+        os.environ.update = orig
+    try:
+        sb = next(s for s in at.selectbox if s.key == "cd_plan")
+        sb.select(sb.options[0])
+        at.button_group(key="cd_mood").set_value(list(J.MOODS)[2])
+        at.button_group(key="cd_energy").set_value(list(J.ENERGY)[2])
+        next(b for b in at.button if "Save the day" in (b.label or "")).click().run()
+        assert not at.exception, at.exception
+        s = json.load(open(os.path.join(tmp, "state.json")))
+        assert s["plan_next"] == {"date": (today + timedelta(days=1)).isoformat(), "kind": "task", "id": "vet1"}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)

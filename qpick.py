@@ -3,7 +3,8 @@
 No Streamlit imports, so the app, the Pit Wall (and through it the morning brief) and the tests all agree.
 
 Order of preference:
-  1. 📓 last night's plan: the first line of the journal's "tomorrow" answer, when it names an open task or to-do
+  1. 📓 last night's plan: the block picked in the evening journal, or else the first line of its "tomorrow" answer
+     when that names an open task or to-do
   2. 🔥 the open task that matters most and is due soonest (rank.py's priority order), real work only
      (no pit checks, nothing under 30 min unless that's all there is)
   3. 📝 the first open to-do, when there are no tasks at all
@@ -67,6 +68,12 @@ def pick(save: dict, now: datetime, today_iso: str | None = None) -> dict | None
     today_iso = today_iso or now.date().isoformat()
     tasks = _open_tasks(save, now, today_iso)
     todos = [d for d in save.get("todos", []) if not d.get("done")]
+    pn = save.get("plan_next") or {}
+    if pn.get("date") == today_iso:  # 🎯 picked by name in last night's journal
+        hit = next((t for t in tasks if t["id"] == pn.get("id")), None) if pn.get("kind") == "task" else \
+            next((d for d in todos if d["id"] == pn.get("id")), None)
+        if hit:
+            return {"kind": pn["kind"], "item": hit, "minutes": BLOCK_MIN, "why": "your plan from last night"}
     line = plan_line(save, today_iso)
     if line:
         for t in RK.rank(tasks, "prio", now):
@@ -95,3 +102,12 @@ def pit_wall_line(save: dict, now: datetime, today_iso: str | None = None) -> st
     if not p:
         return ""
     return f"🎯 Qualify pick: {p['item']['title'][:70]} · {p['minutes']} min ({p['why']})"
+
+
+def plan_options(save: dict, now: datetime) -> list[tuple[str, str, str]]:
+    """What the evening journal offers as tomorrow's first block: [(kind, id, label)], most important first."""
+    tasks = [t for t in save.get("tasks", []) if t.get("status") == "open" and not t["title"].startswith("🚨")
+             and t.get("category") != "pit" and not t.get("todo_block")]
+    out = [("task", t["id"], t["title"][:70]) for t in RK.rank(tasks, "prio", now)[:12]]
+    out += [("todo", d["id"], "📝 " + d["title"][:68]) for d in save.get("todos", []) if not d.get("done")][:12]
+    return out
