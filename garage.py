@@ -128,6 +128,8 @@ CHASSIS = {
                "stays flat on the road through a corner — rare in a family sedan."),
     "integra_s": (5, "A liftback: a sedan's profile, but the whole rear glass lifts with the hatch. The Type S shares "
                      "its turbocharged 2.0 with the Civic Type R and only comes with a manual."),
+    "tlx_aspec": (4, "Its 3.5-litre V6 has Variable Cylinder Management, which shuts down three cylinders when you "
+                     "cruise to save fuel and wakes them the instant you ask for power."),
     "tlx_s": (5, "SH-AWD (Super Handling All-Wheel Drive) can send more torque to the outside rear wheel, which "
                  "pushes the car's nose into the corner instead of just adding traction."),
     "acura_nsx": (6, "A mid-engine twin-turbo V6 hybrid with three electric motors: one helping the engine, two "
@@ -186,7 +188,7 @@ CHARACTER = {
     "integra_r": ("engine weight", "turbo"), "gr86": ("tires weight", "turbo"), "prelude": ("tires aero", "weight"),
     "legend": ("engine brakes", "weight"), "s2000": ("engine aero", "turbo"), "wrx_sti": ("turbo tires", "weight"),
     "evo9": ("turbo tires", "weight"), "integra_s": ("turbo tires", "aero"), "nissan_z": ("turbo engine", "weight"),
-    "ctr": ("turbo aero", "weight"), "supra": ("turbo engine", "weight"), "tlx_s": ("turbo tires", "weight"),
+    "ctr": ("turbo aero", "weight"), "supra": ("turbo engine", "weight"), "tlx_s": ("turbo tires", "weight"), "tlx_aspec": ("engine tires", "weight"),
     "nsx": ("weight brakes", "turbo"), "gtr": ("turbo tires", "weight"), "acura_nsx": ("tires turbo", "weight"),
     "z06": ("engine aero", "tires"), "nsx_s": ("weight aero", "turbo"), "gt3rs": ("aero tires", "turbo"),
     "ctr_tcr": ("brakes tires", "engine"), "nsx_gt3": ("aero brakes", "weight"), "m4_gt3": ("engine brakes", "weight"),

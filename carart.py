@@ -445,6 +445,13 @@ PROFILES["m4gt3"] = dict(  # M4 GT3: tall upright nose, long bonnet, coupe roof,
     HOOD=(0.3, 1.6), ROOF=(2.5, 3.35), DECK=4.6, CAP=4.0, WING=5)
 PROFILES["wrx"] = dict(PROFILES["wrx"], HOODSCOOP=(0.5, 0.86))  # the STI's bonnet scoop
 PROFILES["p963"] = _variant("proto", 5.1, 1.06, 3.148, TD=0.71)   # LMDh: 5,100 mm long, 1,060 mm tall, 3,148 mm wheelbase
+# ── traced side profiles (car_traces.py) win over the hand-drawn ones above ──
+from car_traces import TRACED as _TRACED  # noqa: E402
+_TRACE_BASE = {"tlx1": "tlx"}
+for _k, _v in _TRACED.items():
+    PROFILES[_k] = {**PROFILES.get(_k, PROFILES[_TRACE_BASE.get(_k, "sedan")]), **_v}
+PROFILES["super3"] = PROFILES["super2"]                                   # Acura NSX: the same NC1 shape
+PROFILES["gt3r"] = dict(PROFILES["gt3rs"], WHEEL=("spoke", "#1e1f23", 6), TD=0.71, SILL=0.13, GT3=True)
 BODIES = PROFILES  # (older name, kept for callers)
 
 K = 65.0          # SVG units per metre: every car is drawn to the same scale
@@ -647,7 +654,7 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
     fby = fb[1]
     # front intake / grille shadow and rear reflector, placed from the bumper heights
     gx, gy = P(0.02, 0.36)
-    g.append(f'<path d="M{gx - 26:.1f},{gy - 3:.1f} L{gx + 1:.1f},{gy - 2:.1f} L{gx:.1f},{gy + 8:.1f} L{gx - 30:.1f},{gy + 8:.1f} Z" fill="#0c0d10" opacity=".9"/>'
+    g.append(f'<path d="M{gx - 26:.1f},{gy - 3:.1f} L{gx + 1:.1f},{gy - 2:.1f} L{gx:.1f},{gy + 8:.1f} L{gx - 30:.1f},{gy + 8:.1f} Z" fill="#0c0d10" opacity=".45"/>'
              f'<path d="M{gx - 24:.1f},{gy:.1f} L{gx - 1:.1f},{gy + .5:.1f} M{gx - 26:.1f},{gy + 3:.1f} L{gx - 1:.1f},{gy + 3.5:.1f}" stroke="#3a3d44" stroke-width=".8"/>')
     bz = P(0, p["HEAD"][2] - .05)[1]  # bumper line: just under the lamps, round to the front arch
     g.append(f'<g clip-path="url(#{u}c)">'
@@ -655,10 +662,10 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
              f'stroke="#000" stroke-opacity=".4" stroke-width=".9" fill="none"/>'
              f'<path d="M{front + 2:.1f},{bz + 1:.1f} Q{(front + fx + arch) / 2:.1f},{bz + 3.5:.1f} {fx + arch + 1:.1f},{bz + 6:.1f}" '
              f'stroke="#fff" stroke-opacity=".12" stroke-width=".6" fill="none"/>'
-             f'<rect x="{fx + arch:.1f}" y="{fby - 5:.1f}" width="{front - fx - arch + 4:.1f}" height="7" fill="#08090b" opacity=".55"/>'
+             f'<rect x="{fx + arch:.1f}" y="{fby - 3:.1f}" width="{front - fx - arch + 4:.1f}" height="5" fill="#08090b" opacity=".35"/>'
              f'<path d="M{rear - 2:.1f},{P(0, p["TAIL"][2] - .07)[1]:.1f} L{rx - arch - 1:.1f},{P(0, p["TAIL"][2] - .1)[1]:.1f}" '
              f'stroke="#000" stroke-opacity=".4" stroke-width=".9"/>'
-             f'<rect x="{rear - 4:.1f}" y="{rb[1] - 6:.1f}" width="{rx - arch - rear + 4:.1f}" height="8" fill="#08090b" opacity=".6"/></g>')
+             f'<rect x="{rear - 4:.1f}" y="{rb[1] - 4:.1f}" width="{rx - arch - rear + 4:.1f}" height="6" fill="#08090b" opacity=".4"/></g>')
     ex, ey = P(L - .02, 0.42)
     g.append(f'<rect x="{ex + 1:.1f}" y="{ey:.1f}" width="7" height="2" rx="1" fill="#b3121f" opacity=".85"/>')
     # engine: hood vents → stripe → bulge → carbon hood
@@ -694,8 +701,8 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
     lens = (f'M{hx0:.1f},{hy0 + hh * .35:.1f} L{hx1 - 1:.1f},{hy0:.1f} Q{hx1 + 1:.1f},{hy0:.1f} {hx1:.1f},{hy1 - 1:.1f} '
             f'L{hx0 + 2:.1f},{hy1:.1f} Z')
     g.append(f'<ellipse cx="{hx1 - hw * .25:.1f}" cy="{(hy0 + hy1) / 2:.1f}" rx="{hw * .3 + 3:.1f}" ry="{hh * .5 + 2.5:.1f}" fill="url(#{u}h)" opacity=".4"/>'
-             f'<path d="{lens}" fill="#15171c" stroke="#0b0c0e" stroke-width=".7"/>'
-             f'<path d="{lens}" fill="#dfe8f2" opacity=".18"/>')
+             f'<path d="{lens}" fill="#3b424c" stroke="#0b0c0e" stroke-width=".7"/>'
+             f'<path d="{lens}" fill="#dfe8f2" opacity=".42"/>')
     if lamp == "tall":  # a round projector and a marker lamp behind the glass
         g.append(f'<circle cx="{hx1 - hw * .32:.1f}" cy="{(hy0 + hy1) / 2 + .3:.1f}" r="{max(1.6, hh * .3):.1f}" fill="#f4f8ff" stroke="#6b7280" stroke-width=".5"/>'
                  f'<circle cx="{hx0 + hw * .3:.1f}" cy="{(hy0 + hy1) / 2 + hh * .12:.1f}" r="{max(1.1, hh * .2):.1f}" fill="#ffd9a0" opacity=".85"/>')
@@ -705,9 +712,14 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
     g.append(f'<path d="{lens}" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width=".5" transform="translate(0,.5)"/>')
     a, b, c, d = p["TAIL"]
     (tx0, ty0), (tx1, ty1) = P(b, d), P(a, c)
-    g.append(f'<ellipse cx="{tx0 + 2:.1f}" cy="{(ty0 + ty1) / 2:.1f}" rx="{tx1 - tx0 + 5:.1f}" ry="{ty1 - ty0 + 4:.1f}" fill="url(#{u}t)" opacity=".42"/>'
-             f'<rect x="{tx0:.1f}" y="{ty0:.1f}" width="{max(3, tx1 - tx0):.1f}" height="{ty1 - ty0:.1f}" rx="1.5" fill="#a80f1b" stroke="#0b0c0e" stroke-width=".7"/>'
-             f'<rect x="{tx0 + .8:.1f}" y="{ty0 + .8:.1f}" width="{max(1.5, tx1 - tx0 - 1.6):.1f}" height="{max(1, (ty1 - ty0) * .3):.1f}" rx=".6" fill="#ff6b6b"/>')
+    tw = max(3, tx1 - tx0)
+    wedge = (f'M{tx0:.1f},{ty0:.1f} L{tx1:.1f},{ty0 + 1:.1f} L{tx1 - tw * .18:.1f},{ty1:.1f} L{tx0 + 1:.1f},{ty1 - 1:.1f} Z')
+    g.append(f'<ellipse cx="{tx0 + 3:.1f}" cy="{(ty0 + ty1) / 2:.1f}" rx="{tw * .6 + 3:.1f}" ry="{ty1 - ty0 + 2:.1f}" fill="url(#{u}t)" opacity=".28"/>'
+             f'<path d="{wedge}" fill="#9a0e1a" stroke="#0b0c0e" stroke-width=".7" stroke-linejoin="round"/>'
+             f'<path d="M{tx0 + 1:.1f},{ty0 + 1.4:.1f} L{tx1 - 1.5:.1f},{ty0 + 2:.1f}" stroke="#ff5c5c" stroke-width="1.3" stroke-linecap="round"/>'
+             f'<path d="{wedge}" fill="#fff" opacity=".08"/>')
+    if p.get("TRIM"):  # chrome window surround
+        g.append(f'<path d="{dlo}" fill="none" stroke="{p["TRIM"]}" stroke-width="1.1" stroke-linejoin="round" opacity=".9"/>')
     # number roundel on the door
     rnx = P((p["DOORS"][0] + (p["B"] or p["DOORS"][-1])) / 2 if p.get("B") else (p["DOORS"][0] + p["DOORS"][-1]) / 2, 0)[0]
     rny = (belt_y + sill) / 2 - 1
@@ -814,7 +826,7 @@ TOP = {  # length, width, cabin (x0, x1) from the rear, nose taper, open cockpit
     "super": (25, 12, (-1, 7), 4.5, False), "super2": (25, 12, (-1, 7), 5, False),
     "gt3": (26, 13, (-1, 7), 4.5, False),
     "rsx": (22, 11, (-4, 5), 3, False), "tsx": (24, 11, (-5, 5), 3, False), "integra_s": (24, 11, (-4, 5), 3.2, False),
-    "tlx": (26, 12, (-5, 6), 3.5, False), "super3": (25, 12, (-1, 7), 5, False), "gt3evo": (26, 13, (-1, 7), 4.5, False),
+    "tlx": (26, 12, (-5, 6), 3.5, False), "tlx1": (25.5, 12, (-5, 6), 3.5, False), "super3": (25, 12, (-1, 7), 5, False), "gt3evo": (26, 13, (-1, 7), 4.5, False),
     "proto": (30, 13, (1, 8), 7, False),
     "crx": (19, 10, (-4, 4), 3, False), "s660": (17, 9, (-2, 3), 3, True), "prelude": (23, 11, (-3, 5), 3.2, False),
     "legend": (25, 11, (-4, 5), 3.2, False), "tcr": (23, 13, (-7, 5), 2.5, False), "proto05": (28, 13, (1, 8), 6.5, False),
