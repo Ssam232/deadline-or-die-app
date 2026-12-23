@@ -81,6 +81,7 @@ import commitments as CM
 import lootbox as LB
 import crew as CR
 import rank as RK
+import qpick as QP  # 🎯 the morning's one-tap qualifying pick (also on the Pit Wall)
 import locks as LK
 import pomo as PM
 import prayers as PR
@@ -4104,6 +4105,68 @@ def _q_tpl(key: str, state: dict) -> None:
     st.toast(f"➕ Queued **{label.split(' ', 1)[1]}**, just above the box", icon="📝")
 
 
+def _express_lock(state: dict, today, p: dict, start_now: bool) -> None:
+    """⚡ Lock in the pick as a 60-min 🎯 focus block, the same way the full form does (same fuel, same block rules),
+    and with start_now, start its timer in the same tap."""
+    n_, mins, it = now(), int(p["minutes"]), p["item"]
+    if p["kind"] == "todo":  # 📝 a block on a to-do: a task for tonight only, so the timer can run on it
+        if not any(d_["id"] == it["id"] for d_ in state.get("todos", [])):
+            st.error("That to-do is gone already. Pick a block below instead.")
+            return
+        nx_ = it.get("next_step", "")
+        t = todo_to_task(state, it, daily.day_close(state, today, TZ))
+        t.update(title=t["from_todo"]["title"], todo_block=True, minutes=mins, origin="todo", next_step=nx_)
+    else:
+        t = next((x for x in state["tasks"] if x["id"] == it["id"] and x["status"] == "open"), None)
+        if not t:
+            st.error("That task isn't open any more. Pick a block below instead.")
+            return
+    start = n_ if start_now else _round_up(n_ + timedelta(minutes=30))
+    daily.add_slice(state, today, t, mins)
+    msg = daily.lock_in(state, n_, [], start.strftime("%H:%M"), bank)
+    msg += (f" 🎯 {min_label(mins)} on **{t['title']}**: the timer finishes it (clean lap "
+            f"+{round(daily.BLOCK_BONUS * daily.level_factor(state))}); unlogged minutes cost at midnight.")
+    if p["why"] == "your plan from last night":
+        state["draft"] = None  # 📓 that line is the block now, not a new task in the queue
+        st.session_state.pop("q_pending", None)
+    st.session_state["_qf_n"] = st.session_state.get("_qf_n", 0) + 1
+    st.session_state["q_slices"] = []
+    if start_now:
+        _start_timer(state, t, mins)  # saves
+        flash(msg + " ▶️ Timer running. Phone face-down.", sound="win")
+    else:
+        save_state(state)
+        flash(msg + f" You start at **{start:%I:%M %p}**, the phone will check.".replace("**0", "**"), sound="win")
+    st.rerun(scope="app")
+
+
+def render_express(state: dict, today, fk: int) -> None:
+    """⚡ The morning shortcut: the block the brief suggests (qpick.py), locked in with one tap. Anything else is the
+    full form below, unchanged."""
+    try:
+        p = QP.pick(state, now(), today.isoformat())
+    except Exception:  # noqa: BLE001 — a bad pick must never cost you the form
+        return
+    if not p:
+        return
+    it = p["item"]
+    nx_ = (it.get("next_step") or "").strip()
+    with st.container(border=True, key=f"q_express{fk}"):
+        st.markdown("<div class='dod-step'><b>⚡</b> Quick start <span style='font-weight:400;color:#8b909c'>"
+                    "· or build your own below</span></div>", unsafe_allow_html=True)
+        st.markdown(f"🎯 **{min_label(p['minutes'])}** on **{html.escape(it['title'])}**"
+                    + ("" if p["kind"] == "task" else " <span style='color:#8b909c'>· to-do</span>")
+                    + f"<div style='font-size:.85rem;color:#8b909c'>Picked because it's {html.escape(p['why'])}"
+                    + (f" · 📍 first: {html.escape(nx_[:80])}" if nx_ else "") + "</div>", unsafe_allow_html=True)
+        c1, c2 = st.columns(2)
+        go_now = c1.button("▶ Lock in and start now", type="primary", use_container_width=True, key=f"qx_now{fk}",
+                           help="Qualifies the day with this block and starts its timer")
+        go_later = c2.button("🚦 Lock in, start later", use_container_width=True, key=f"qx_later{fk}",
+                             help="Qualifies the day; your start time is 30 min from now")
+    if go_now or go_later:
+        _express_lock(state, today, p, start_now=bool(go_now))
+
+
 def render_qualify_form(state: dict) -> None:
     today = gtoday()  # 🌙 the day you're on
     fk = st.session_state.setdefault("_qf_n", 0)  # bumped after a lock-in to reset every field
@@ -4116,6 +4179,8 @@ def render_qualify_form(state: dict) -> None:
                     + " · ".join(("<s>" if t["status"] != "open" else "") + html.escape(t["title"][:40])
                                  + ("</s>" if t["status"] != "open" else "") for t in on_today) + "</div>",
                     unsafe_allow_html=True)
+    if not daily.peek_day(state, today).get("qualified") and not state.get("timer"):
+        render_express(state, today, fk)  # ⚡ one tap on the pick the morning brief names
     block_slot = st.container()  # 🎯 the focus block goes first (filled in below, once we know what's picked)
     for t in RK.rank([t for t in state["tasks"] if t["status"] == "open" and t.get("mission_day") != today.isoformat()
                       and not ((t.get("block") or {}).get("date", "") > today.isoformat())], "start", now()):
