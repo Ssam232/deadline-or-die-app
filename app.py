@@ -165,6 +165,8 @@ CARS = [  # one ladder in rough real-world performance order; Honda cars kept th
      "blurb": "A front-wheel-drive coupe that steers its own rear end through corners."},
     {"id": "legend", "name": "Acura Legend Coupe", "base": 58, "cost": 800, "level": 3, "body": "legend",
      "blurb": "The car that started Acura. A long-hood V6 grand tourer."},
+    {"id": "tlx_aspec", "name": "Acura TLX A-Spec (2018)", "base": 58, "cost": 780, "level": 3, "body": "tlx1",
+     "blurb": "The first-generation TLX in A-Spec trim: a 3.5 V6, available SH-AWD and Jewel Eye LED headlights."},
     {"id": "s2000", "name": "Honda S2000", "base": 60, "cost": 900, "level": 3, "body": "roadster",
      "blurb": "9,000 rpm. Roof down, deadlines done."},
     {"id": "wrx_sti", "name": "Subaru WRX STI", "base": 62, "cost": 1050, "level": 3, "body": "wrx",
@@ -228,7 +230,7 @@ def car_class(c: dict) -> str:
 # ⭐ prestige is about the Honda/Acura ladder; the others are there to buy and to race
 SHOWROOM_PAINT = {"civic_si": ("#b3122a", 21), "integra_r": ("#f1f0ea", 11), "s2000": ("#1f4aa8", 2),
                   "ctr": ("#e7e6e1", 1), "nsx": ("#c8102e", 8), "nsx_s": ("#e8a43a", 30), "nsx_gt3": ("#f2f2ee", 30),
-                  "rsx": ("#f0b323", 5), "tsx": ("#2b4a8a", 14), "integra_s": ("#2f6fb5", 23), "tlx_s": ("#b71c1c", 35),
+                  "rsx": ("#f0b323", 5), "tsx": ("#2b4a8a", 14), "integra_s": ("#2f6fb5", 23), "tlx_s": ("#b71c1c", 35), "tlx_aspec": ("#8e939b", 18),
                   "acura_nsx": ("#c9ccd1", 17), "nsx_evo22": ("#ff6a13", 93), "arx06": ("#d7263d", 6),
                   "crx": ("#c41e2a", 88), "s660": ("#f4c400", 66), "prelude": ("#1d3b6e", 97), "legend": ("#2b2d33", 91),
                   "ctr_tcr": ("#f2f2ee", 12), "arx05": ("#1a1a1a", 10),
@@ -243,7 +245,7 @@ SHOWROOM_SPEC = {"ctr_tcr": {"tires": 4, "aero": 4, "brakes": 4, "weight": 3},
                  "nsx": {"tires": 3, "brakes": 2}, "nsx_s": {"tires": 4, "aero": 2, "brakes": 4},
                  "nsx_gt3": {"tires": 5, "aero": 5, "brakes": 5, "weight": 4},
                  "rsx": {"tires": 2, "brakes": 1}, "tsx": {"tires": 2, "brakes": 2},
-                 "integra_s": {"tires": 3, "aero": 2, "brakes": 3}, "tlx_s": {"tires": 3, "brakes": 3, "aero": 1},
+                 "integra_s": {"tires": 3, "aero": 2, "brakes": 3}, "tlx_s": {"tires": 3, "brakes": 3, "aero": 1}, "tlx_aspec": {"tires": 2, "brakes": 1},
                  "acura_nsx": {"tires": 4, "aero": 2, "brakes": 4}, "nsx_evo22": {"tires": 5, "aero": 5, "brakes": 5, "weight": 4},
                  "arx06": {"tires": 5, "aero": 5, "brakes": 5, "weight": 5}}
 
