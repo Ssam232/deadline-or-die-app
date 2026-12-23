@@ -2706,7 +2706,7 @@ def render_proof_form(state: dict, t: dict, mode: str, scope: str = "") -> None:
         up = st.file_uploader("Proof file (photo, screenshot, PDF, code…)" + (" — optional" if timer_ok else
                               " — optional, pays in full" if partial else ""),
                               type=PROOF_TYPES, key=f"file_{k}", **touch)
-        st.button("📋 Paste screenshot from clipboard", key=f"paste_{k}")  # read in the page (PASTE_PROOF_JS); Ctrl/⌘+V works too
+        st.button(":material/content_paste: Paste screenshot from clipboard", key=f"paste_{k}")  # read in the page (PASTE_PROOF_JS); Ctrl/⌘+V works too
         link = st.text_input("Link (optional — commit, Google Doc, Overleaf…)", key=f"link_{k}", **touch)
     actual = None
     if not timer_ok and not (partial and not up and not link.strip()):  # the timer isn't the proof: ask how long it took
@@ -2725,7 +2725,7 @@ def render_proof_form(state: dict, t: dict, mode: str, scope: str = "") -> None:
         st.caption("🧑‍⚖️ The AI race steward will review this proof.")
     else:
         honor = st.checkbox("On my honor (and my car's paint job), this proof is real.", key=f"honor_{k}", **touch)
-    if not st.button("📸 Submit proof", key=f"submit_{k}", type="primary", on_click=_proof_touch, args=(k,)):
+    if not st.button(":material/photo_camera: Submit proof", key=f"submit_{k}", type="primary", on_click=_proof_touch, args=(k,)):
         return
 
     errors, data, h = [], None, None
@@ -2961,7 +2961,7 @@ def task_form(state: dict, key: str, goal_id: str | None = None) -> None:
             preset = st.selectbox("Real-world consequence if I miss it", CONSEQUENCE_PRESETS, index=1)
             custom = st.text_input("…or write your own", placeholder="Overrides the preset if filled in")
         cons = custom.strip() or ("" if preset == CONSEQUENCE_PRESETS[0] else preset)
-        if st.form_submit_button("➕ Add task", type="primary", use_container_width=True):
+        if st.form_submit_button(":material/add: Add task", type="primary", use_container_width=True):
             dl = datetime.combine(d, tm, TZ)
             if not title.strip():
                 st.error("Give it a name.")
@@ -2988,7 +2988,7 @@ def notion_import(state: dict) -> None:
         else:
             st.info("Add your Notion token and database link in ⚙️ Settings first.")
         return
-    if st.button("🔄 Fetch from Notion"):
+    if st.button(":material/sync: Fetch from Notion"):
         try:
             with st.spinner("Reading your Notion database…"):
                 pages = notion_fetch(s["notion_db"])
@@ -3023,7 +3023,7 @@ def notion_import(state: dict) -> None:
             "size": st.column_config.SelectboxColumn("Size", options=list(DIFFICULTY)),
         },
     )
-    if st.button("📥 Import selected", type="primary"):
+    if st.button(":material/download: Import selected", type="primary"):
         added, skipped = 0, 0
         for r in edited.to_dict("records"):
             if not r["import"]:
@@ -3224,7 +3224,7 @@ def _race_wait(rp: dict) -> None:
         if left > 0:
             c1, c2 = st.columns([3, 1], vertical_alignment="center")
             c1.caption(f"🏁 Result in {int(left) + 1}s — watch it play out.")
-            if not c2.button("⏭ Skip", key="race_skip", use_container_width=True):
+            if not c2.button(":material/skip_next: Skip", key="race_skip", use_container_width=True):
                 return
         rp["revealed"] = True
         kind, msg, snd, party = rp["result"]
@@ -3534,7 +3534,7 @@ def render_event_planner(state: dict) -> None:
                         })
     rows = [r for r in ed.to_dict("records") if r["add"] and str(r["title"]).strip() and to_date(r["due"])]
     total = sum(V.value(r["category"], int(r["minutes"]))["reward"] for r in rows)
-    if st.button(f"🎯 Lock in the prep plan · {len(rows)} steps · worth {total} 🪙", type="primary",
+    if st.button(f":material/track_changes: Lock in the prep plan · {len(rows)} steps · worth {total} 🪙", type="primary",
                  key=f"ev_go_{pick}", disabled=not rows):
         if into == "__new":
             g = {"id": uuid.uuid4().hex[:10], "title": title.strip(), "why": f"📅 {ev_date:%a %b %d} — show up ready.",
@@ -3670,8 +3670,8 @@ def _prayer_settings(state: dict, today, key: str) -> None:
         typed = {n: cols[i].time_input(n, value=tt[n].time().replace(second=0, microsecond=0), step=60,
                                        key=f"pr_m_{key}_{n}") for i, n in enumerate(PR.NAMES)}
         c1, c2 = st.columns([1, 1])
-        go = c1.form_submit_button("📲 Use these times", type="primary")
-        reset = c2.form_submit_button("↺ Back to calculated", disabled=not fit_)
+        go = c1.form_submit_button(":material/smartphone: Use these times", type="primary")
+        reset = c2.form_submit_button(":material/undo: Back to calculated", disabled=not fit_)
     if go:
         target = {n: datetime.combine(today, v, TZ) for n, v in typed.items()}
         state["settings"]["prayer_fit"] = PR.fit(today, TZ, target, lat=PR.settings_of(state)["lat"],
@@ -3772,10 +3772,10 @@ def render_dailies(state: dict) -> None:
                                 + (f" · 🔥{h['streak']}" if h.get("streak") else "") + "</small>"
                                 + (_prayer_line(state, r["count"]) if PR.is_prayer_daily(h) else ""),
                                 unsafe_allow_html=True)
-                    c2.button("↩", key=f"dl_undo_{h['id']}", help="Undo one", disabled=r["count"] == 0,
+                    c2.button(":material/undo:", key=f"dl_undo_{h['id']}", help="Undo one", disabled=r["count"] == 0,
                               on_click=_dl_tap, args=(state, h, today, -1))
                     if r["done"] and not r["claimed"]:
-                        if c3.button(f"🏆 Claim +{DL.reward(h)}", key=f"dl_claim_{h['id']}", type="primary",
+                        if c3.button(f":material/emoji_events: Claim +{DL.reward(h)}", key=f"dl_claim_{h['id']}", type="primary",
                                      use_container_width=True):
                             DL.claim(state, h["id"], today, bank)
                             save_state(state)
@@ -3792,7 +3792,7 @@ def render_dailies(state: dict) -> None:
                 with st.container(horizontal=True, vertical_alignment="center", key="dl_freeze"):
                     st.caption(f"🧊 Freezes **{fz_}/{DL.FREEZE_MAX}** · each saves the streak of a daily you miss "
                                "(longest streak first). The miss is still charged.")
-                    if st.button(f"🧊 Buy · {fp_} 🪙", key="dl_freeze_buy", disabled=fz_ >= DL.FREEZE_MAX,
+                    if st.button(f":material/ac_unit: Buy · {fp_} 🪙", key="dl_freeze_buy", disabled=fz_ >= DL.FREEZE_MAX,
                                  help="Price follows your longest daily streak"):
                         ok_, msg_ = DL.buy_freeze(state, bank)
                         if ok_:
@@ -3842,10 +3842,10 @@ def _daily_card(state: dict, h: dict, today) -> None:
         c1.markdown(f"**{html.escape(h['name'])}** &nbsp;<span class='m'>×{h['target']} a day</span>"
                     + ("&nbsp; <span style='color:#ff6a5c'>ends tonight</span>" if ended else ""),
                     unsafe_allow_html=True)
-        with c2.popover("⋯", use_container_width=True):
+        with c2.popover(":material/more_horiz:", use_container_width=True):
             if ended:
                 st.caption("Removed: it stops after tonight.")
-                if st.button("↩ Keep it", key=f"dl_un_{h['id']}", use_container_width=True):
+                if st.button(":material/undo: Keep it", key=f"dl_un_{h['id']}", use_container_width=True):
                     h["end"] = None  # changed your mind before midnight
                     save_state(state)
                     st.rerun(scope="app")
@@ -3853,7 +3853,7 @@ def _daily_card(state: dict, h: dict, today) -> None:
                 cur_ = DL.days_on(h, today + timedelta(days=1))
                 new_ = st.pills("Days", DL.WEEKDAYS, selection_mode="multi", default=[DL.WEEKDAYS[i] for i in cur_],
                                 key=f"dl_days_{h['id']}")
-                if st.button("🗓️ Save days", key=f"dl_dsave_{h['id']}", use_container_width=True,
+                if st.button(":material/calendar_month: Save days", key=f"dl_dsave_{h['id']}", use_container_width=True,
                              disabled=not new_ or sorted(DL.WEEKDAYS.index(x) for x in new_) == cur_,
                              help="Takes effect tomorrow, so today still counts"):
                     flash(DL.set_days(state, h["id"], [DL.WEEKDAYS.index(x) for x in new_], today))
@@ -3861,7 +3861,7 @@ def _daily_card(state: dict, h: dict, today) -> None:
                     st.rerun(scope="app")
                 st.divider()
                 st.caption("Stops tomorrow; today still counts.")
-                if st.button("🗑 Remove", key=f"dl_rm_{h['id']}", use_container_width=True):
+                if st.button(":material/delete: Remove", key=f"dl_rm_{h['id']}", use_container_width=True):
                     DL.remove(state, h["id"], today)
                     save_state(state)
                     st.rerun(scope="app")
@@ -3869,7 +3869,7 @@ def _daily_card(state: dict, h: dict, today) -> None:
         if ended:
             return
         if is_pr:
-            with st.popover("🕌 Prayer times & method", use_container_width=True):
+            with st.popover(":material/mosque: Prayer times & method", use_container_width=True):
                 _prayer_settings(state, today, h["id"])
         else:
             new_r = _remind_picker(f"dl_r_{h['id']}", DL.remind_mode(h), h.get("remind"), h)
@@ -3898,7 +3898,7 @@ def _daily_add_form(state: dict, today) -> None:
     st.markdown(f"<div class='dod-row' style='border:0;padding:6px 0'><div>Worth <b>+{DL.reward(target)}</b> 🪙 when "
                 f"done · <b>−{DL.penalty(target)}</b> 🪙 if missed at midnight <span class='m'>· set by the game: the "
                 f"fewer times a day, the less it pays and the more it costs</span></div></div>", unsafe_allow_html=True)
-    if st.button("➕ Add daily", type="primary", disabled=not (name or "").strip(), use_container_width=True):
+    if st.button(":material/add: Add daily", type="primary", disabled=not (name or "").strip(), use_container_width=True):
         h = DL.add(state, name, target, days, today)
         if rem is not None:
             h["remind"] = rem
@@ -4013,7 +4013,7 @@ def _slice_picker(state: dict, today, picked: list, opts: dict, fk, where=None) 
                 note = c3.text_input("First move", key=f"q_sl_n{fk}_{tid}", value=prev, label_visibility="collapsed",
                                      placeholder="First move, e.g. “finish section 3” (optional)",
                                      help="📍 Carried over from last time" if prev else None)
-                if c4.button("＋ Add block", key=f"q_sl_add{fk}", use_container_width=True, disabled=not mins):
+                if c4.button(":material/add: Add block", key=f"q_sl_add{fk}", use_container_width=True, disabled=not mins):
                     q = [x for x in q if x[0] != tid] + [(tid, int(mins), (note or "").strip())]
                     st.session_state["q_slices"] = q
                     st.rerun()
@@ -4029,7 +4029,7 @@ def _slice_picker(state: dict, today, picked: list, opts: dict, fk, where=None) 
             c1.markdown(f"🎯 **{min_label(m_)}** on {html.escape(by[tid_]['title'])}"
                         + (f" <span style='color:#8b909c'>· first: {html.escape(n_)}</span>" if n_ else ""),
                         unsafe_allow_html=True)
-            if c2.button("✕", key=f"q_sl_x{fk}_{i}", help="Not committed yet: remove it"):
+            if c2.button(":material/close:", key=f"q_sl_x{fk}_{i}", help="Not committed yet: remove it"):
                 st.session_state["q_slices"] = [x for x in q if x[0] != tid_]
                 st.rerun()
     return [(by[t_], m_, n_) for t_, m_, n_ in q]
@@ -4105,7 +4105,7 @@ def _render_queue(where, pending: list, fk: int, state: dict) -> None:
                 st.pills("Time", list(TIME_CHIPS), default=cur, key=f"{key}_m", on_change=_q_edit,
                          args=(i, key, state))
                 st.caption("🔧 Pit checks cap at 15 min (inbox/email at 10) and don't count toward qualifying.")
-            c3.button("✕", key=f"{key}_x", on_click=_q_drop, args=(i, state), help="Remove")
+            c3.button(":material/close:", key=f"{key}_x", on_click=_q_drop, args=(i, state), help="Remove")
 
 
 @st.fragment
@@ -4175,9 +4175,9 @@ def render_express(state: dict, today, fk: int) -> None:
                     + f"<div style='font-size:.85rem;color:#8b909c'>Picked because it's {html.escape(p['why'])}"
                     + (f" · 📍 first: {html.escape(nx_[:80])}" if nx_ else "") + "</div>", unsafe_allow_html=True)
         c1, c2 = st.columns(2)
-        go_now = c1.button("▶ Lock in and start now", type="primary", use_container_width=True, key=f"qx_now{fk}",
+        go_now = c1.button(":material/play_arrow: Lock in and start now", type="primary", use_container_width=True, key=f"qx_now{fk}",
                            help="Qualifies the day with this block and starts its timer")
-        go_later = c2.button("🚦 Lock in, start later", use_container_width=True, key=f"qx_later{fk}",
+        go_later = c2.button(":material/traffic: Lock in, start later", use_container_width=True, key=f"qx_later{fk}",
                              help="Qualifies the day; your start time is 30 min from now")
     if go_now or go_later:
         _express_lock(state, today, p, start_now=bool(go_now))
@@ -4268,7 +4268,7 @@ def render_qualify_form(state: dict) -> None:
             if not keys:
                 continue
             if g == "r":  # 🕘 recents tuck into a popover (no expander inside an expander)
-                with st.popover(f"🕘 Recent · do it again · {len(keys)}"):
+                with st.popover(f":material/history: Recent · do it again · {len(keys)}"):
                     picked += st.pills(heads[g], keys, selection_mode="multi", key=f"q_pick_{g}{fk}",
                                        label_visibility="collapsed", format_func=lambda k: opts[k][0]) or []
                 continue
@@ -4288,7 +4288,7 @@ def render_qualify_form(state: dict) -> None:
             min_ = c2.segmented_control("Time", list(TIME_CHIPS), default=None, key=f"q_min{fk}",
                                         label_visibility="collapsed",
                                         help="Leave it unpicked for an honest estimate (inbox/email = 10 min)")
-            add_ = c3.form_submit_button("＋ Add", use_container_width=True, help="Or press Enter")
+            add_ = c3.form_submit_button(":material/add: Add", use_container_width=True, help="Or press Enter")
     sl_new = _slice_picker(state, today, picked, opts, fk, where=block_slot)  # 🎯 drawn at the top of the form
     picked = _block_wins(picked, opts, sl_new)
     _q_restore(state)
@@ -4334,7 +4334,7 @@ def render_qualify_form(state: dict) -> None:
     s_chip, d_chip = st.session_state.get(sk, "30m"), st.session_state.get(dk, "9 PM")
     s_lbl = ("now" if s_chip == "Now" else f"in {s_chip}" if s_chip in START_CHIPS and START_CHIPS[s_chip] else "at a set time")
     c1, c2 = st.columns([1.3, 2], vertical_alignment="center")
-    with c1.popover(f"🕐 {s_lbl} · by {d_chip}", help=f"Start {s_lbl}, done by {d_chip}. Tap to change.",
+    with c1.popover(f":material/schedule: {s_lbl} · by {d_chip}", help=f"Start {s_lbl}, done by {d_chip}. Tap to change.",
                     use_container_width=True):  # short, so it stays one line beside Lock in
         start_dt = start_picker(f"q_start{fk}", default="30m")
         due_t = due_picker(f"q_due{fk}")
@@ -4557,7 +4557,7 @@ def render_blocked(state: dict, t: dict, scope: str) -> None:
         a_ = t["attempts"][-1]
         st.caption(f"🔁 Tried {len(t['attempts'])}× · last: {html.escape(a_['did'][:80])} · waiting on "
                    f"{html.escape(a_['waiting'][:60])}")
-    with st.popover("🔁 Tried, but it's blocked", use_container_width=True,
+    with st.popover(":material/repeat: Tried, but it's blocked", use_container_width=True,
                     help="You did your part and it didn't go through. Log it and retry another day."):
         if not ok:
             st.caption(why)
@@ -4571,7 +4571,7 @@ def render_blocked(state: dict, t: dict, scope: str) -> None:
             wait = st.text_input("Waiting on", key=f"{scope}bkw_{t['id']}", max_chars=120,
                                  placeholder="e.g. their reply · the bank · office opens Monday")
             when_ = st.segmented_control("Retry", list(days), default="Tomorrow", key=f"{scope}bkr_{t['id']}") or "Tomorrow"
-            go_ = st.form_submit_button("🔁 Log the try", type="primary", use_container_width=True)
+            go_ = st.form_submit_button(":material/repeat: Log the try", type="primary", use_container_width=True)
         if go_ and (len(did.strip()) < 10 or len(wait.strip()) < 3):
             st.error("Say what you did (10+ characters) and what it's waiting on.")
         elif go_:
@@ -4600,7 +4600,7 @@ def render_bookmark(state: dict, t: dict, scope: str) -> None:
     if t.get("bookmark"):
         st.caption(f"🔖 Stopped at: {html.escape(t['bookmark'])}")
     ok, why = daily.bookmark_check(state, t, now())
-    with st.popover("🔖 Stop here, continue tomorrow", use_container_width=True,
+    with st.popover(":material/bookmark: Stop here, continue tomorrow", use_container_width=True,
                     help="A paper over two sittings: today's time counts, tomorrow picks up where you stopped"):
         if not ok:
             st.caption(why)
@@ -4610,7 +4610,7 @@ def render_bookmark(state: dict, t: dict, scope: str) -> None:
         with st.form(f"{scope}bmf_{t['id']}", border=False):
             where = st.text_input("Where did you stop?", key=f"{scope}bmw_{t['id']}", max_chars=160,
                                   placeholder="e.g. Results, Fig 3 · p. 9 · halfway through Methods")
-            go_ = st.form_submit_button("🔖 Bookmark it", type="primary", use_container_width=True)
+            go_ = st.form_submit_button(":material/bookmark: Bookmark it", type="primary", use_container_width=True)
         if go_ and len(where.strip()) < 3:
             st.error("Say where you stopped, so tomorrow starts there.")
         elif go_:
@@ -4634,7 +4634,7 @@ def render_bookmark(state: dict, t: dict, scope: str) -> None:
 
 def render_remove(state: dict, t: dict, scope: str) -> None:
     left = REMOVALS_PER_WEEK - removals_this_week(state)
-    with st.popover(f"🗑️ Remove with a reason · {max(0, left)} left this week", use_container_width=True):
+    with st.popover(f":material/delete: Remove with a reason · {max(0, left)} left this week", use_container_width=True):
         if left <= 0:
             st.caption(f"You've used your {REMOVALS_PER_WEEK} free removals this week. Abandon it (penalty) or finish it.")
             return
@@ -4768,7 +4768,7 @@ def render_paper_pair(state: dict, t: dict, scope: str) -> None:
     spares = [x for x in state["tasks"] if x["status"] == "open" and x["id"] != t["id"]
               and paper_keys(x) and set(paper_keys(x)) <= set(mine)]
     for x in spares:  # papers already covered here: drop the spare, no penalty (it's the same reading)
-        if st.button(f"🗑️ Remove the spare “{x['title'][:50]}” (free: same paper)", key=f"{scope}spare_{t['id']}_{x['id']}",
+        if st.button(f":material/delete: Remove the spare “{x['title'][:50]}” (free: same paper)", key=f"{scope}spare_{t['id']}_{x['id']}",
                      use_container_width=True):
             _proof_touch(f"{scope}open_{t['id']}")
             t["focus_min"] = (t.get("focus_min") or 0) + (x.get("focus_min") or 0)  # keep timer minutes logged on it
@@ -4815,7 +4815,7 @@ def render_task_row(state: dict, t: dict, scope: str = "") -> None:
         ca, cb = st.columns(2)
         if t["extensions"] < s["max_extensions"]:
             ext_cost, ext_pct = daily.extension_cost(state, t)
-            with ca.popover(f"⏳ +{s['extension_hours']}h · {ext_cost} 🪙", help="Buy more time (it stings)"):
+            with ca.popover(f":material/hourglass_top: +{s['extension_hours']}h · {ext_cost} 🪙", help="Buy more time (it stings)"):
                 _cap = int(t.get("penalty") or 20) + int(t.get("reward") or 0)
                 st.markdown(f"**{ext_cost} 🪙**: "
                             + (f"{ext_pct}% of your bank" if ext_cost < _cap else f"capped at what giving up would cost "
@@ -4827,7 +4827,7 @@ def render_task_row(state: dict, t: dict, scope: str = "") -> None:
                 if daily.extension_holds(state, t, now()):
                     st.caption("It's holding up today's hour, so it stays on today's mission: only the deadline moves. "
                                "(A session you've ticked off today, like coaching, counts toward that hour.)")
-                if st.button(f"⏳ Pay {ext_cost} 🪙 and extend", key=f"{scope}ext_{t['id']}", use_container_width=True):
+                if st.button(f":material/hourglass_top: Pay {ext_cost} 🪙 and extend", key=f"{scope}ext_{t['id']}", use_container_width=True):
                     done_, msg_ = daily.extend(state, t, now(), s["extension_hours"], bank)
                     if done_:
                         save_state(state)
@@ -4929,7 +4929,7 @@ def render_vacation(state: dict) -> None:
             c1_.markdown(f"• {'🎄' if v.get('kind') == 'holiday' else '🏖️'} {'**Now:** ' if now_ else ''}"
                          f"{s_:%a %b} {s_.day} → {e_:%a %b} {e_.day} ({(e_ - s_).days + 1} days)")
             # ending one that's running keeps today off: qualifying comes back tomorrow, never a fine for today
-            if c2_.button("🏁 End after today" if now_ else "✕ Cancel", key=f"vac_end_{i_}", use_container_width=True,
+            if c2_.button(":material/sports_score: End after today" if now_ else ":material/close: Cancel", key=f"vac_end_{i_}", use_container_width=True,
                           disabled=now_ and e_ == today,
                           help="Today stays a day off; qualifying is back tomorrow." if now_ else None):
                 flash(daily.end_days_off(v, today))
@@ -5023,7 +5023,7 @@ def render_today(state: dict) -> None:
                 render_qualify_form(state)
                 if stt["pit_stops_left"] and left.total_seconds() > 0:
                     if st.checkbox("Pull out before qualifying (sick / too tired to start)", key="pit_chk") and \
-                            st.button(f"🛌 Take a pit stop ({stt['pit_stops_left']} left this week)"):
+                            st.button(f":material/hotel: Take a pit stop ({stt['pit_stops_left']} left this week)"):
                         daily.pit_stop(state, n_)
                         save_state(state)
                         flash("🛌 Pit stop. Rest properly — the grid forms again tomorrow.", "info")
@@ -5089,7 +5089,7 @@ def render_today(state: dict) -> None:
                         render_bookmark(state, t, "today_")  # 🔖 a paper over two sittings
                         render_proof_form(state, t, "open", scope="today_")
                     running = bool(tm) and tm.get("task_id") == t["id"]
-                    if c2.button("⏱️" if running else "▶", key=f"mgo_{t['id']}", use_container_width=True,
+                    if c2.button(":material/timer:" if running else ":material/play_arrow:", key=f"mgo_{t['id']}", use_container_width=True,
                                  disabled=bool(tm), help="Running" if running else "Start a focus timer on this"):
                         mins = Q.session_length(t)
                         _start_timer(state, t, mins)
@@ -5126,7 +5126,7 @@ def render_today(state: dict) -> None:
                             f"<i style='flex:{max(x['min'] - lg_, 0.01):.2f}'></i></div>", unsafe_allow_html=True)
                 running = bool(tm) and tm.get("task_id") == x["tid"]
                 if t_ and t_["status"] == "open" and c2.button(
-                        "⏱️" if running else "▶", key=f"mslgo_{x['tid']}", use_container_width=True, disabled=bool(tm),
+                        ":material/timer:" if running else ":material/play_arrow:", key=f"mslgo_{x['tid']}", use_container_width=True, disabled=bool(tm),
                         help="Running" if running else "Start the timer for the rest of this block"):
                     mins = max(5, int(round(x["min"] - lg_)))
                     _start_timer(state, t_, mins)
@@ -5260,7 +5260,7 @@ def render_crew_card(state: dict) -> None:
                         st.caption(f"Quirk: {c['quirk']} · Likes: {c['likes']} · Always says: “{c['catch']}”")
                         if state.get("principal") == k:
                             st.caption(f"👑 {c['name']} is your team principal: the voice at the top of the app.")
-                        elif st.button(f"👑 Make {c['name']} team principal", key=f"boss_{k}"):
+                        elif st.button(f":material/workspace_premium: Make {c['name']} team principal", key=f"boss_{k}"):
                             state["principal"] = k
                             save_state(state)
                             flash(f"👑 **{c['name']}** is your team principal. “{c['catch']}”", sound="win")
@@ -5427,7 +5427,7 @@ def render_turbo(state: dict, g: dict) -> None:
         st.caption(f"⚡ Turbo on: this goal's tasks pay ×{TURBO_MULT} until {until:%a %b} {until.day}.")
         return
     cost = turbo_cost(state)
-    if st.button(f"⚡ Turbo this goal · {cost} 🪙", key=f"turbo_{g['id']}", disabled=state["coins"] < cost,
+    if st.button(f":material/bolt: Turbo this goal · {cost} 🪙", key=f"turbo_{g['id']}", disabled=state["coins"] < cost,
                  help=f"Every task on this goal pays ×{TURBO_MULT} for {TURBO_DAYS} days."):
         bank(state, -cost, f"⚡ Turbo: {g['title']}")
         state.setdefault("turbo", {})[g["id"]] = (now() + timedelta(days=TURBO_DAYS)).isoformat()
@@ -5458,7 +5458,7 @@ def _cm_when(c: dict, st_: datetime) -> str:
 
 def _cm_photo(state: dict, c: dict, key: str) -> bool:
     """📷 Fallback proof when location isn't possible. Returns True once a new photo is accepted."""
-    with st.popover("📷 Use a photo instead", use_container_width=True):
+    with st.popover(":material/photo_camera: Use a photo instead", use_container_width=True):
         up = st.file_uploader("A photo from there", type=["jpg", "jpeg", "png", "heic", "webp"], key=f"{key}_up")
         if st.button("Check in with this photo", key=f"{key}_go", disabled=not up):
             h = hashlib.sha256(up.getvalue()).hexdigest()
@@ -5515,9 +5515,9 @@ def render_commitments(state: dict) -> None:
                         st.caption("Tick it when you're there, or once you're home (until your day ends)."
                                    + (" 🌱 Warm-up: a miss is free." if CM.warming_up(c, t.date()) else ""))
                         with st.container(horizontal=True, key=f"cmtk_{c['id']}_{t.date()}"):
-                            if st.button("✅ Went · on time", key=f"cmok_{c['id']}_{t.date()}", type="primary"):
+                            if st.button(":material/check_circle: Went · on time", key=f"cmok_{c['id']}_{t.date()}", type="primary"):
                                 _cm_done(*CM.check_in(state, c, n_, "tick", None, bank, lf, late=False, day=t.date()))
-                            if st.button("⏰ Went · late", key=f"cmlt_{c['id']}_{t.date()}",
+                            if st.button(":material/alarm: Went · late", key=f"cmlt_{c['id']}_{t.date()}",
                                          help="Half pay. Once a month it keeps the streak."):
                                 _cm_done(*CM.check_in(state, c, n_, "tick", None, bank, lf, late=True, day=t.date()))
                     elif CM.proof(c) != "tick" and t.date() == n_.date() and opens <= n_ <= end:
@@ -5540,7 +5540,7 @@ def render_commitments(state: dict) -> None:
                                       if CM.warming_up(c, t.date()) else
                                       f" · no-show without notice: −{pen}" if pen else " · bonus only"))
                         if True:  # cancelling is always possible (and free 3+ h ahead with a reason)
-                            with st.popover("🚫 Can't make it", use_container_width=False):
+                            with st.popover(":material/block: Can't make it", use_container_width=False):
                                 free_ = (t - n_).total_seconds() / 3600 >= CM.CANCEL_AHEAD_H
                                 st.caption("Free with a reason (3 a month)." if free_ else
                                            f"Under {CM.CANCEL_AHEAD_H} h out: costs half a flake. Still better than a no-show.")
@@ -5570,11 +5570,11 @@ def render_commitments(state: dict) -> None:
                         stayed = (n_ - datetime.fromisoformat(r["at"])).total_seconds() / 60
                         st.caption(f"📍 In since {datetime.fromisoformat(r['at']):%I:%M %p}".replace(" 0", " ")
                                    + f" · {hmin(stayed)} of {hmin(c['stay'])}")
-                        if st.button("👋 Tap out", key=f"cmout_{c['id']}", disabled=stayed < c["stay"],
+                        if st.button(":material/waving_hand: Tap out", key=f"cmout_{c['id']}", disabled=stayed < c["stay"],
                                      help=None if stayed >= c["stay"] else f"Counts after {hmin(c['stay'])}"):
                             _cm_done(*CM.check_out(state, c, n_, bank, lf))
                     elif today_ok and need and CM.proof(c) == "tick":  # ✅ a checklist
-                        if st.button("✅ Went today", key=f"cmqok_{c['id']}", type="primary"):
+                        if st.button(":material/check_circle: Went today", key=f"cmqok_{c['id']}", type="primary"):
                             _cm_done(*CM.check_in(state, c, n_, "tick", None, bank, lf))
                     elif today_ok and need:
                         fix = _geo("📍 I'm here", f"cmqgeo_{c['id']}_{n_.date()}")
@@ -5632,7 +5632,7 @@ def render_commitments_manage(state: dict) -> None:
                           help="On an allowed day while the week still needs visits, a to-do shows up (offered when "
                                "you qualify, can be a focus block). Finishing it counts the visit.") \
             if kind == "quota" else False
-        if st.form_submit_button("➕ Add commitment", type="primary"):
+        if st.form_submit_button(":material/add: Add commitment", type="primary"):
             dsel = [CM.WD.index(x) for x in (days or [])]
             if not name.strip():
                 st.error("Name it.")
@@ -5700,7 +5700,7 @@ def render_commitments_manage(state: dict) -> None:
                 c["stakes"] = new_st
                 save_state(state)
                 st.rerun(scope="app")
-            if c3.button("🗑️ Remove", key=f"cmdel_{c['id']}", use_container_width=True):
+            if c3.button(":material/delete: Remove", key=f"cmdel_{c['id']}", use_container_width=True):
                 c["active"] = False
                 save_state(state)
                 flash(f"Removed {c['name']}. Its history stays in your stats.")
@@ -5718,7 +5718,7 @@ def render_commitments_manage(state: dict) -> None:
                 save_state(state)
                 flash(f"⏸️ {c['name']} paused through {until:%a %b} {until.day}." if until else f"▶️ {c['name']} is back on.")
                 st.rerun(scope="app")
-            if pz and p2.button("▶️ Resume", key=f"cmres_{c['id']}", use_container_width=True):
+            if pz and p2.button(":material/play_arrow: Resume", key=f"cmres_{c['id']}", use_container_width=True):
                 c.pop("paused_until", None)
                 save_state(state)
                 flash(f"▶️ {c['name']} is back on.")
@@ -6015,7 +6015,7 @@ def render_up_next(state: dict) -> None:
                     f"<div class='t'>{html.escape(t['title'])}</div>"
                     f"<div class='m'>{min_label(t.get('minutes') or 30)} · +{t['reward']} 🪙"
                     + (f" · 🗺️ {html.escape(g)}" if g else "") + "</div></div>", unsafe_allow_html=True)
-        if st.button(f"▶ Start {mins} min", key="upn_go", type="primary", use_container_width=True):
+        if st.button(f":material/play_arrow: Start {mins} min", key="upn_go", type="primary", use_container_width=True):
             _start_timer(state, t, mins)
             flash(f"▶️ **{t['title']}** — {mins}-min timer running. Phone face-down.", sound="win")
             st.rerun()
@@ -6133,12 +6133,12 @@ def render_send_back(state: dict, t: dict, key: str) -> None:
     """↩️ The send-back control on a mission row: shows the rule that applies right now."""
     ok, why, cost = daily.send_back_check(state, t, now())
     dest = SEND_HOME.get(_origin(t), SEND_HOME["tasks"])
-    with st.popover("↩️ Send back", help="Take it off today's mission"):
+    with st.popover(":material/undo: Send back", help="Take it off today's mission"):
         st.markdown(f"**Send back:** {html.escape(t['title'])}")
         st.caption(f"Goes to {dest}. {why}")
         if ok:
             why_ = st.text_input("Why", key=f"sbw_{key}", placeholder="Blocked on someone · wrong day · …")
-            if st.button(f"↩️ Send back{f' · −{cost}' if cost else ''}", key=f"sbgo_{key}", use_container_width=True):
+            if st.button(f":material/undo: Send back{f' · −{cost}' if cost else ''}", key=f"sbgo_{key}", use_container_width=True):
                 done, msg = daily.send_back(state, t, now(), why_ or "", bank)
                 if done:
                     msg += send_home(state, t)
@@ -6181,7 +6181,7 @@ def render_todo(state: dict) -> None:
                     save_state(state)
                     flash(f"📝 Ticked off **{d_['title'][:60]}**.")
                     st.rerun()
-                if c2.button("➕ Today", key=f"todo_today_{d_['id']}", use_container_width=True,
+                if c2.button(":material/add: Today", key=f"todo_today_{d_['id']}", use_container_width=True,
                              help="Make it a real task due tonight" + (" and add it to today's mission." if qual else ".")):
                     t = todo_to_task(state, d_, datetime.combine(now().date(), dtime(23, 59), TZ))
                     if qual:
@@ -6189,7 +6189,7 @@ def render_todo(state: dict) -> None:
                     save_state(state)
                     flash(f"➕ **{t['title']}** is a task now, due tonight" + (" · in today's mission." if qual else "."))
                     st.rerun()
-                with ce.popover("✏️", help="Edit the text", use_container_width=True):
+                with ce.popover(":material/edit:", help="Edit the text", use_container_width=True):
                     with st.form(f"todo_ed_{d_['id']}", border=False):
                         new_ = st.text_input("Edit", value=d_["title"] + (f" {d_['minutes']}m" if d_.get("minutes") else ""),
                                              key=f"todo_edt_{d_['id']}", label_visibility="collapsed",
@@ -6200,7 +6200,7 @@ def render_todo(state: dict) -> None:
                             d_["minutes"] = p_.get("minutes") if re.search(r"\d\s*(m|min|h|hr)", new_, re.I) else None
                             save_state(state)
                             st.rerun()
-                if c3.button("✕", key=f"todo_x_{d_['id']}", help="Remove (no penalty)"):
+                if c3.button(":material/close:", key=f"todo_x_{d_['id']}", help="Remove (no penalty)"):
                     state["todos"] = [x for x in todos if x["id"] != d_["id"]]
                     TS.tombstone(state, d_["id"], "Cancelled")  # 📝 its Notion row follows
                     save_state(state)
@@ -6240,7 +6240,7 @@ def render_goals_today(state: dict) -> None:
                                + f" · {CM.sessions(state, c_)} session{'s' * (CM.sessions(state, c_) != 1)} so far")
                 if today_bl:
                     c2.markdown(f"<div class='dod-goal-tag'>✅ {len(today_bl)} booked today</div>", unsafe_allow_html=True)
-                elif c2.button("🗓️ Book 45 min", key=f"gbook_{g['id']}", use_container_width=True,
+                elif c2.button(":material/calendar_month: Book 45 min", key=f"gbook_{g['id']}", use_container_width=True,
                                help="Books the next half hour for this goal: it joins today's mission and Fortuna."):
                     t = _book_now(state, g)
                     if t:
@@ -6366,7 +6366,7 @@ def render_debt(state: dict) -> None:
                        + ("**back in the green.** One finish clears it." if after >= 0 else
                           f"**{after:,}**. " + (f"About **{n_out}** finishes clear it." if n_out else
                                                 "Your open tasks don't cover it yet: add the next real one.")))
-            if b.button(f"▶ Start {L} min", key="debt_go", type="primary", use_container_width=True,
+            if b.button(f":material/play_arrow: Start {L} min", key="debt_go", type="primary", use_container_width=True,
                         disabled=bool(state.get("timer"))):
                 _start_timer(state, first, L)
                 flash(f"▶️ **{first['title']}** — {L}-min timer running. Every finish pays +25% while you're down.",
@@ -6397,7 +6397,7 @@ def _shield_strip(state: dict, n_: datetime) -> None:
 def _bail_button(state: dict, stt: dict) -> None:
     left = stt.get("bailouts_left", 0)
     if left:
-        if st.button("🪂 Rough day? Bail out", type="tertiary", key="bail_open",
+        if st.button(":material/paragliding: Rough day? Bail out", type="tertiary", key="bail_open",
                      help=f"Pull the cord on today, any time. {left} left this week."):
             st.session_state.pop("bail_s2", None)
             st.session_state["bail_show"] = True
@@ -6427,7 +6427,7 @@ def _bail_dialog(state: dict) -> None:
             t = small[0]
             st.caption(f"Could you do just 10 minutes of **{t['title']}** instead? Ten minutes keeps the day alive.")
             c1, c2 = st.columns(2)
-            if c1.button("⏱️ Do 10 min instead", type="primary", use_container_width=True, key="bail_10"):
+            if c1.button(":material/timer: Do 10 min instead", type="primary", use_container_width=True, key="bail_10"):
                 _start_timer(state, t, 10)
                 _bail_close()
                 flash(f"⏱️ 10 minutes on **{t['title']}**. That's all. Then decide.", sound="win")
@@ -6449,7 +6449,7 @@ def _bail_dialog(state: dict) -> None:
     ok = len((why or "").strip()) >= 25 and conf.strip().upper() == "BAIL OUT"
     if len((why or "").strip()) < 25:
         st.caption("A real sentence, please (25+ characters).")
-    if st.button("🪂 Pull the cord", type="primary", disabled=not ok, use_container_width=True, key="bail_go"):
+    if st.button(":material/paragliding: Pull the cord", type="primary", disabled=not ok, use_container_width=True, key="bail_go"):
         res = daily.bail_out(state, n_, reason, why)
         if res is None:
             st.error("No bailout left this week.")
@@ -6499,7 +6499,7 @@ def _journal_form(state: dict, d, key: str) -> None:
         to_q = st.checkbox("Put the first line of “tomorrow” into tomorrow's mission queue", value=True,
                            key=f"{key}_toq")
         paid = pm.get("paid", 0)
-        sub = st.form_submit_button("📓 Save the day" + (f" · up to +{J.PM_MAX - paid}" if paid < J.PM_MAX else ""),
+        sub = st.form_submit_button(":material/book: Save the day" + (f" · up to +{J.PM_MAX - paid}" if paid < J.PM_MAX else ""),
                                     type="primary", use_container_width=True)
     if sub:
         if not (mood and energy):
@@ -6585,7 +6585,7 @@ def render_journal(state: dict) -> None:
         if _open(_fo):  # collapsed = not built (faster page, smaller download)
             st.code(J.recap_text(r), language=None)
     if journal_cfg(state):
-        if st.button("🔄 Pull entries I wrote in Notion", key="jr_pull", help="Brings in the last 7 days of entries you "
+        if st.button(":material/sync: Pull entries I wrote in Notion", key="jr_pull", help="Brings in the last 7 days of entries you "
                      "wrote straight into your Notion journal (this also runs by itself when you open the app)."):
             try:
                 got_ = import_notion_journal(state)
@@ -6773,7 +6773,7 @@ def _draft_editor(state: dict, key: str) -> None:
         st.caption(f"{V.CATEGORIES[cat]['label']} · {min_label(mins)} → **+{v['reward']}** / −{v['penalty']}"
                    + (" · 🔧 pit checks cap at 15 min (inbox 10)" if cat == "pit" else ""))
         c1, c2 = st.columns([3, 1])
-        if c1.button("✅ Add task", type="primary", use_container_width=True, key=f"{k}_ok",
+        if c1.button(":material/check_circle: Add task", type="primary", use_container_width=True, key=f"{k}_ok",
                      disabled=not (title or "").strip()):
             at = parse_dt(d["at"]) if d.get("at") else None
             t = _add_quick(state, title.strip(), mins, due, cat, at=at)
@@ -6781,7 +6781,7 @@ def _draft_editor(state: dict, key: str) -> None:
             flash(f"⚡ Added **{t['title']}** · {min_label(t['minutes'])} → +{t['reward']} · due "
                   f"{due:%a %I:%M %p}".replace(" 0", " ") + (" · in today's mission" if t.get("mission_day") else ""))
             st.rerun()
-        if c2.button("✕", use_container_width=True, key=f"{k}_x", help="Discard"):
+        if c2.button(":material/close:", use_container_width=True, key=f"{k}_x", help="Discard"):
             st.session_state.pop(f"{key}_draft", None)
             st.rerun()
 
@@ -6901,7 +6901,7 @@ def render_timer(state: dict, big: bool = False) -> None:
                     st.caption("Becomes a task due tonight. Run the timer and it's your proof — finish it after.")
                 c3, c4 = st.container(key="row_tm2").columns([1.6, 1])
                 work, brk = (None, None) if flow else _pomo_pick(state, c3)
-                if c4.button("🎲 Pick for me", use_container_width=True, key="pick_next",
+                if c4.button(":material/casino: Pick for me", use_container_width=True, key="pick_next",
                              help="Picks your best next task and starts the timer"):
                     pick = Q.pick_next(state["tasks"], now(), deep_hour=I.in_peak(PROFILE, now().hour))
                     if pick:
@@ -6914,8 +6914,8 @@ def render_timer(state: dict, big: bool = False) -> None:
                               sound="win")
                         st.rerun()
                 wall = PM.wall_minutes(planned, work, brk)
-                if st.button("▶️ Start flow · open-ended" if flow else
-                             f"▶️ Start focus · {planned} min work" + (f" · done in {wall} min with breaks" if wall > planned else ""),
+                if st.button(":material/play_arrow: Start flow · open-ended" if flow else
+                             f":material/play_arrow: Start focus · {planned} min work" + (f" · done in {wall} min with breaks" if wall > planned else ""),
                              type="primary", use_container_width=True):
                     if tid == NEW_SESSION:
                         tid = _timer_task(state, new_name, 60 if flow else planned, 60 if flow else wall)["id"]
@@ -6965,7 +6965,7 @@ def render_timer(state: dict, big: bool = False) -> None:
             if t and (pl_ := paper_links(state, t)):  # 📄 reading on the clock: the paper's one tap away
                 with st.container(horizontal=True, horizontal_alignment="center", key="tm_papers"):
                     for i_, (ttl_, u_) in enumerate(pl_):
-                        st.link_button(f"📄 Open {'the paper' if len(pl_) == 1 else f'paper {i_ + 1}'}", u_,
+                        st.link_button(f":material/description: Open {'the paper' if len(pl_) == 1 else f'paper {i_ + 1}'}", u_,
                                        help=ttl_)
             _timer_ring(state, tm, big=big)
             _timer_controls(state)
@@ -7028,7 +7028,7 @@ def _timer_controls(state: dict) -> None:
             st.markdown(f"<div class='dod-flow-chk'>🌊 <b>{int(eff)} min in. Still flowing?</b> "
                         f"<span>No answer by {int(chk + FLOW_GRACE)} min and it logs up to {int(chk)}.</span></div>",
                         unsafe_allow_html=True)
-            if st.button("🌊 Yes, keep going", type="primary", use_container_width=True, key="tm_flow_ok"):
+            if st.button(":material/waves: Yes, keep going", type="primary", use_container_width=True, key="tm_flow_ok"):
                 tm["check"] = int(eff) + int(tm.get("every") or FLOW_AGAIN)
                 tm["period"] = tm.get("period", 0) + 1  # a new check-in stretch: its own pause
                 save_state(state)
@@ -7040,7 +7040,7 @@ def _timer_controls(state: dict) -> None:
         st.markdown("<div class='dod-flow-chk' style='border-color:#f5c518'>🔧 <b>Box, box. Stint done.</b> "
                     "<span>Finish your thought: " + (f"you're {int(over_)} min over, and " if over_ >= 1 else "") + f"up to {PM.PIT_OVER_MAX} extra min still count as work. The "
                     f"{tm['brk']}-min break starts when you pit in.</span></div>", unsafe_allow_html=True)
-        if st.button("🔧 Pit in", type="primary", use_container_width=True, key="tm_pitin"):
+        if st.button(":material/build: Pit in", type="primary", use_container_width=True, key="tm_pitin"):
             PM.confirm(tm, eff)
             save_state(state)
             st.rerun(scope="app")
@@ -7048,13 +7048,13 @@ def _timer_controls(state: dict) -> None:
         st.markdown("<div class='dod-flow-chk' style='border-color:#3ddc84'>🟢 <b>Break's up. Pit out?</b> "
                     "<span>" + (f"{int(over_)} min over the break (that part doesn't count as work). " if over_ >= 1 else "") + "The next stint starts when "
                     "you pit out.</span></div>", unsafe_allow_html=True)
-        if st.button("🟢 Pit out", type="primary", use_container_width=True, key="tm_pitout"):
+        if st.button(":material/play_circle: Pit out", type="primary", use_container_width=True, key="tm_pitout"):
             PM.confirm(tm, eff)
             save_state(state)
             st.rerun(scope="app")
     c1, c2 = st.columns(2)
     if paused:
-        if c1.button("▶️ Resume", use_container_width=True, key="tm_resume", type="primary"):
+        if c1.button(":material/play_arrow: Resume", use_container_width=True, key="tm_resume", type="primary"):
             tm["paused_total"] = tm.get("paused_total", 0.0) + (now_ts - parse_dt(tm["paused_at"]).timestamp())
             tm["paused_at"] = None
             save_state(state)
@@ -7062,7 +7062,7 @@ def _timer_controls(state: dict) -> None:
     elif tm.get("flow"):  # 🌊 flow: one free pause per check-in stretch, earned again at each check-in
         have = 1 + tm.get("period", 0) - tm.get("free_used", 0)  # banked: unused pauses carry over
         nxt = int(tm.get("check", FLOW_CHECK))
-        if c1.button(f"⏸️ Pause · {have} banked" if have > 0 else f"⏸️ Next pause at {nxt} min", use_container_width=True,
+        if c1.button(f":material/pause: Pause · {have} banked" if have > 0 else f":material/pause: Next pause at {nxt} min", use_container_width=True,
                      key="tm_pause", disabled=have <= 0,
                      help=f"Flow banks one free pause per check-in stretch (every {tm.get('every') or FLOW_CHECK} min); "
                           f"unused ones carry over. Paused time doesn't count, and a pause over "
@@ -7072,7 +7072,7 @@ def _timer_controls(state: dict) -> None:
             tm["paused_at"] = now().isoformat()
             save_state(state)
             st.rerun()
-    elif c1.button(f"⏸️ Pause · −{PM.pause_cost(tm)} 🪙", use_container_width=True, key="tm_pause",
+    elif c1.button(f":material/pause: Pause · −{PM.pause_cost(tm)} 🪙", use_container_width=True, key="tm_pause",
                    help=f"Each pause costs a little more (2, 4, 6…). Paused time doesn't count, and a pause over "
                         f"{PM.PAUSE_LIMIT_MIN} min ends the session."):
         cost = PM.pause_cost(tm)
@@ -7086,12 +7086,12 @@ def _timer_controls(state: dict) -> None:
     _nb = math.ceil(tm["planned"] / work) if work and brk else 1  # stints in this session
     _more_brk = work and brk and (ph == "break" or int(eff // (work + brk)) < _nb - 1)  # a break now or still ahead
     if not tm.get("flow") and not gate_ and _more_brk:  # at a pit gate, the Pit in / Pit out button is the one to press
-        c2.button("☕ Skip break", use_container_width=True, key="tm_skip", on_click=_skip_break, args=(state,),
+        c2.button(":material/coffee: Skip break", use_container_width=True, key="tm_skip", on_click=_skip_break, args=(state,),
                   help="Jump straight to the next work block (works whenever you're on a break).")
     wd_now = PM.work_done(eff, work, brk)
     near_end = tm["planned"] - wd_now <= FLOW_WINDOW
     if not tm.get("flow") and not paused and ph != "break" and near_end and tm.get("ext", 0) < FLOW_MAX_EXT:
-        if st.button(f"🌊 In the zone? +{FLOW_STEP} min", use_container_width=True, key="tm_ext",
+        if st.button(f":material/waves: In the zone? +{FLOW_STEP} min", use_container_width=True, key="tm_ext",
                      help=f"Keep going while it flows. Extra minutes pay a small flow bonus (+1 per {FLOW_COIN_PER} "
                           f"min) and the whole thing logs as one block, so a 50 + 15 counts as your 1-hour block."):
             roll = _extend_timed(tm, eff)
@@ -7106,19 +7106,19 @@ def _timer_controls(state: dict) -> None:
             st.markdown(f"🏁 **{ot_:.0f} min past the flag.** Were you still working the whole time?"
                         + (f" (Overtime counts up to {OVERTIME_MAX} min.)" if ot_ > OVERTIME_MAX else ""))
             o1, o2 = st.columns(2)
-            if o1.button(f"✅ Yes · log {_all:.0f} min", key="tm_over_yes", type="primary", use_container_width=True):
+            if o1.button(f":material/check_circle: Yes · log {_all:.0f} min", key="tm_over_yes", type="primary", use_container_width=True):
                 timer_stop_log(state, True)
                 st.rerun()
-            if o2.button(f"🤚 No · log {tm['planned'] + FINISH_GRACE} min", key="tm_over_no", use_container_width=True,
+            if o2.button(f":material/front_hand: No · log {tm['planned'] + FINISH_GRACE} min", key="tm_over_no", use_container_width=True,
                          help=f"Keeps the first {FINISH_GRACE} min past the flag, drops the rest"):
                 timer_stop_log(state, False)
                 st.rerun()
     c3, c4 = st.columns([3, 1])
-    if c3.button("⏹️ Stop & log", type="secondary" if paused or gate_ else "primary", use_container_width=True, key="tm_stop"):
+    if c3.button(":material/stop: Stop & log", type="secondary" if paused or gate_ else "primary", use_container_width=True, key="tm_stop"):
         if not timer_stop_log(state):
             st.session_state["tm_over_ask"] = True
         st.rerun()
-    if c4.button("✖", use_container_width=True, key="tm_cancel", help="Cancel without logging"):
+    if c4.button(":material/close:", use_container_width=True, key="tm_cancel", help="Cancel without logging"):
         state.pop("timer", None)
         st.session_state.pop("tm_over_ask", None)
         save_state(state)
@@ -7606,10 +7606,10 @@ f();setInterval(f,500);
                 st.button("Timer", key="float_open", use_container_width=True, on_click=_go_tab,
                           args=("🏁 Today", "timer"), help="Jump to the full timer: pause, extend, pit, stop")
             with st.container(key="bar_end", horizontal=True, gap="small"):
-                if st.button("🌊", key="bar_flow", help=f"Keep going (+{FLOW_STEP} min, or the next flow check-in)"):
+                if st.button(":material/waves: Keep going", key="bar_flow", help=f"Keep going (+{FLOW_STEP} min, or the next flow check-in)"):
                     timer_keep_going(state)
                     st.rerun(scope="app")
-                if st.button("⏹️", key="bar_stop", help="Stop & log"):
+                if st.button(":material/stop: Stop", key="bar_stop", help="Stop & log"):
                     if not timer_stop_log(state):  # long past the flag: answer on the timer itself
                         st.session_state["tm_over_ask"] = True
                         _go_tab("🏁 Today", "timer")
@@ -8177,7 +8177,7 @@ def render_paper_inbox(state: dict, zc: tuple, papers: list[dict]) -> None:
     if not st.session_state.get("inbox_open"):
         c1, c2 = st.columns([3, 1.3], vertical_alignment="center")
         c1.markdown(f"📥 **{n_} in your Zotero Inbox**")
-        if c2.button("📥 Import from Inbox", key="inbox_import", type="primary", use_container_width=True):
+        if c2.button(":material/download: Import from Inbox", key="inbox_import", type="primary", use_container_width=True):
             st.session_state["inbox_open"] = True
             st.rerun()
         return
@@ -8199,10 +8199,10 @@ def render_paper_inbox(state: dict, zc: tuple, papers: list[dict]) -> None:
                 where_ = (f"your reading list ({dup['order'] or READING_LABELS.get(dup.get('status'), 'filed')})"
                           if dup in papers else "this Inbox")
                 t1.caption(f"⚠️ Looks like a duplicate: the same title is already in {where_}.")
-            with t2.popover("🗑️", use_container_width=True, help="Delete it from the Inbox (duplicates and such)"):
+            with t2.popover(":material/delete:", use_container_width=True, help="Delete it from the Inbox (duplicates and such)"):
                 st.caption("Only in the Inbox → goes to the Zotero trash (restore it from there). Also filed somewhere "
                            "else → it just leaves the Inbox.")
-                if st.button("🗑️ Delete it", key=f"inbox_del_{k}", type="primary", use_container_width=True):
+                if st.button(":material/delete: Delete it", key=f"inbox_del_{k}", type="primary", use_container_width=True):
                     try:
                         how = Z.discard_from_inbox(zc[0], zc[1], k, box)
                         flash("🗑️ Moved to the Zotero trash." if how == "trash" else "🗑️ Taken out of the Inbox "
@@ -8284,7 +8284,7 @@ def render_search_topics(zc: tuple) -> None:
             for i, t_ in enumerate(topics):
                 c1, c2 = st.columns([6, 1], vertical_alignment="center")
                 c1.markdown(f"• {html.escape(t_)}")
-                if c2.button("✕", key=f"topic_rm_{i}", help="Stop searching for this", use_container_width=True):
+                if c2.button(":material/close:", key=f"topic_rm_{i}", help="Stop searching for this", use_container_width=True):
                     _save(Z.remove_search_topic, t_, f"🔎 Removed **{t_}**.")
             with st.form("topic_add", clear_on_submit=True, border=False):
                 c1, c2 = st.columns([6, 1], vertical_alignment="bottom")
@@ -8358,7 +8358,7 @@ def render_reading_list(state: dict) -> None:
     if filtered:
         c1, c2 = st.columns([4, 1.2], vertical_alignment="center")
         c1.caption(f"Showing {len(shown)} of {sum(p['status'] in views[view] for p in papers)}.")
-        c2.button("✕ Clear filters", key="reading_clear", use_container_width=True, on_click=_clear_reading_filters)
+        c2.button(":material/close: Clear filters", key="reading_clear", use_container_width=True, on_click=_clear_reading_filters)
     if not shown:
         st.caption("No papers match those filters." if filtered else
                    {"Read": "Nothing read yet.", "Dropped": "Nothing dropped."}.get(view, "All caught up."))
@@ -8395,7 +8395,7 @@ def render_reading_list(state: dict) -> None:
                      format_func=lambda t: t.split("|", 1)[1], label_visibility="collapsed",
                      on_change=_toggle_tag_filters, args=(widget, on))
         c1, c3, c2 = st.columns([4, 1, 1.2], vertical_alignment="center")
-        with c3.popover(f"🔢 {p['order'] or 'order'}", use_container_width=True, help="Set this paper's reading order"):
+        with c3.popover(f":material/format_list_numbered: {p['order'] or 'order'}", use_container_width=True, help="Set this paper's reading order"):
             lv_ = st.selectbox("Level", list(Z.LEVELS), key=f"ord_lv_{p['key']}",
                                index=list(Z.LEVELS).index(p["order"][0]) if p["order"] else 1,
                                format_func=lambda k: f"{k} · {Z.LEVELS[k]}")
@@ -8416,7 +8416,7 @@ def render_reading_list(state: dict) -> None:
         if p["key"] in open_keys:
             c2.caption("On your tasks")
         elif p["status"] in ("unread", "reading"):
-            if c2.button("➕ Task", key=f"paper_task_{p['key']}", use_container_width=True,
+            if c2.button(":material/add: Task", key=f"paper_task_{p['key']}", use_container_width=True,
                          help="A 45-minute deep-work task, due tonight. Finishing it with proof earns coins and marks the paper read."):
                 nt = make_task(f"📄 Read: {p['title'][:80]}", f"Proof: photo/screenshot of your notes + a 2-line summary. {p['url']}",
                                datetime.combine(now().date(), dtime(23, 59), TZ), None, "", category="deep", minutes=45)
@@ -8548,7 +8548,7 @@ def render_lounge(state: dict) -> None:
         choice = st.radio("Bet on", list(L.SNAKE_BETS), horizontal=True, key="dice_choice",
                           format_func=lambda k: f"{L.SNAKE_BETS[k][0]} ({L.SNAKE_BETS[k][1]}×)")
         bet = _bet_slider(state, "dice_bet")
-        if st.button("🎲 Roll", type="primary", disabled=bool(reason) or state["coins"] < bet):
+        if st.button(":material/casino: Roll", type="primary", disabled=bool(reason) or state["coins"] < bet):
             bank(state, -bet, "🎰 Snake eyes bet")
             dice = L.roll()
             pay = L.snake_payout(choice, dice, bet)
@@ -9539,7 +9539,7 @@ def render_kits(state: dict) -> None:
                                 if c2.button("Stop", key=f"kit_stop_{k}", use_container_width=True):
                                     st.session_state.pop("kit_preview", None)
                                     st.rerun()
-                            elif c2.button("👀 Try it", key=f"kit_try_{k}", use_container_width=True,
+                            elif c2.button(":material/visibility: Try it", key=f"kit_try_{k}", use_container_width=True,
                                            help="Preview it on the whole app for about a minute"):
                                 st.session_state["kit_preview"] = k
                                 st.session_state["kit_preview_until"] = time.time() + PAINT_PREVIEW_S
@@ -9991,7 +9991,7 @@ if _lk["locked"]:
         st.caption(" · ".join(_lk["reasons"]))
         cost = round(LK.UNLOCK_COST * daily.level_factor(state))
         if st.checkbox("I genuinely need an emergency unlock", key="unlock_chk") and \
-                st.button(f"🆘 Unlock for {LK.UNLOCK_HOURS}h · −{cost} 🪙", key="unlock_btn"):
+                st.button(f":material/sos: Unlock for {LK.UNLOCK_HOURS}h · −{cost} 🪙", key="unlock_btn"):
             bank(state, -cost, "🆘 Emergency unlock")
             state["override_until"] = (now() + timedelta(hours=LK.UNLOCK_HOURS)).isoformat()
             save_state(state)
@@ -10015,7 +10015,7 @@ for e in EV.active(now()):
         st.markdown(f"#### 🎉 LIVE · {e['title']} · {left} left")
         st.caption(e["banner"].replace("**", ""))
         if e["type"] in ("supply", "pitcrew"):
-            if st.button("🎁 Open it" if e["type"] == "supply" else "🔧 Repair me", key=f"ev_{e['id']}", type="primary"):
+            if st.button(":material/redeem: Open it" if e["type"] == "supply" else ":material/build: Repair me", key=f"ev_{e['id']}", type="primary"):
                 claims.append(e["id"])
                 if e["type"] == "supply":
                     out = open_crate(state, {"reward": 45})
@@ -10143,7 +10143,7 @@ with tab_tasks:
         c1, c2 = st.columns([5, 1.3], vertical_alignment="center")
         c1.markdown(f"{html.escape(t['title'])} <small style='color:#8b909c'>· {min_label(t.get('minutes') or 30)}"
                     f" · last {parse_dt(t['completed_at']):%a %b %d}</small>", unsafe_allow_html=True)
-        if c2.button("↻ Again", key=f"again_{t['id']}", use_container_width=True,
+        if c2.button(":material/replay: Again", key=f"again_{t['id']}", use_container_width=True,
                      help="A fresh copy, due tonight. Lock it into today's mission from Today."):
             nt = make_task(t["title"], t.get("details", ""), datetime.combine(now().date(), dtime(23, 59), TZ),
                            None, t.get("consequence", ""), t.get("goal_id"), category=t.get("category"),
@@ -10213,7 +10213,7 @@ def render_new_goal(state: dict) -> None:
     c1, c2 = st.columns([2, 1])
     why = c1.text_input("Why it matters (shown when you need it)", key=f"{k}_w")
     target = c2.date_input(togo_label("Target date", f"{k}_d", target0), value=target0, min_value=today, key=f"{k}_d")
-    if st.button("🗺️ Create goal & plan it", type="primary", key=f"{k}_go"):
+    if st.button(":material/map: Create goal & plan it", type="primary", key=f"{k}_go"):
         if not (title or "").strip():
             st.error("Name the goal first.")
             return
@@ -10378,7 +10378,7 @@ def render_block_editor(state: dict, g: dict, only: str | None = None, kp: str =
     else:
         st.caption(f"📅 Due **{due_d:%a %b} {due_d.day}** · **{R.days_to_go(due_d, now().date())}**"
                    + (f" · goal {R.days_to_go(date.fromisoformat(g['target']), now().date())}" if g.get("target") else ""))
-    if st.button("💾 Save changes", type="primary", key=f"{k}_save") and (title or "").strip():
+    if st.button(":material/save: Save changes", type="primary", key=f"{k}_save") and (title or "").strip():
         if book and day > due_d:
             st.error("The booked day is after the deadline: move one of them.")
             return
@@ -10406,7 +10406,7 @@ def render_block_editor(state: dict, g: dict, only: str | None = None, kp: str =
         st.rerun()
     if t.get("focus_min"):
         st.caption("Has focus time logged, so it can't be dropped: finish it instead.")
-    elif st.button("🗑️ Drop this block (no penalty)", key=f"{k}_x",
+    elif st.button(":material/delete: Drop this block (no penalty)", key=f"{k}_x",
                    help="Planned work you no longer need. It leaves the roadmap and the calendar."):
         t.update(status="cancelled", cancelled_at=now().isoformat())
         t.pop("mission_day", None)
@@ -10431,7 +10431,7 @@ def render_roadmap_draft(state: dict, g: dict) -> None:
     stage_names = ["🏁 The goal"] + [n["title"] for n in R.stages(g)]
     steps = P.plan(kind, target, today)
     if get_secret("ANTHROPIC_API_KEY"):  # 🤖 or let Claude draft the steps for THIS goal
-        with st.popover("🤖 Let Claude draft it instead"):
+        with st.popover(":material/smart_toy: Let Claude draft it instead"):
             extra = st.text_area("Anything Claude should know (constraints, busy weeks…)", key=f"rd_ctx_{gid}", height=70)
             if st.button("Draft with Claude", key=f"rd_ai_go_{gid}"):
                 with st.spinner("Planning…"):
@@ -10446,7 +10446,7 @@ def render_roadmap_draft(state: dict, g: dict) -> None:
         if st.session_state.get(f"rd_ai_{gid}"):
             steps = st.session_state[f"rd_ai_{gid}"]
             st.caption("🤖 Claude's draft. " + ("" if True else ""))
-            if st.button("↺ Back to the starter plan", key=f"rd_ai_x_{gid}", type="tertiary"):
+            if st.button(":material/undo: Back to the starter plan", key=f"rd_ai_x_{gid}", type="tertiary"):
                 st.session_state.pop(f"rd_ai_{gid}", None)
                 st.rerun()
     df = pd.DataFrame([{"add": True, "step": x["title"], "day": x["due"], "start": at,
@@ -10469,7 +10469,7 @@ def render_roadmap_draft(state: dict, g: dict) -> None:
             f"<span><b>{html.escape(str(r['step'])[:28])}</b> · {R.days_to_go(to_date(r['day']), today)}</span>"
             for r in sorted(rows, key=lambda r: to_date(r["day"]))) + f"<span class='g'>🏁 goal · "
             f"{R.days_to_go(target, today)}</span></div>", unsafe_allow_html=True)
-    if st.button(f"🗓️ Book {len(rows)} block{'s' * (len(rows) != 1)}", type="primary", key=f"rd_go_{gid}",
+    if st.button(f":material/calendar_month: Book {len(rows)} block{'s' * (len(rows) != 1)}", type="primary", key=f"rd_go_{gid}",
                  disabled=not rows):
         by_name = {n["title"]: n["id"] for n in R.stages(g)}
         for r in rows:
@@ -10504,7 +10504,7 @@ def render_stage_editor(state: dict, g: dict, only: str | None = None, kp: str =
         cur = n.get("parent") or ""
         par = st.selectbox("Feeds into", list(allowed), index=list(allowed).index(cur) if cur in allowed else 0,
                            format_func=allowed.get, key=f"{k}_p")
-        go = st.form_submit_button("💾 Save stage", type="primary")
+        go = st.form_submit_button(":material/save: Save stage", type="primary")
     if go and (name or "").strip():
         R.update_stage(g, sid, title=name, parent=par or None)
         save_state(state)
@@ -10513,7 +10513,7 @@ def render_stage_editor(state: dict, g: dict, only: str | None = None, kp: str =
     inside = len(R.children(g, sid)) + sum(t.get("node") == sid for t in R.goal_tasks(g, state["tasks"]))
     up = opts.get(n.get("parent") or "", "").strip()
     if st.checkbox("Delete this stage" + (f" (its {inside} item{'s' * (inside != 1)} move up to {up})" if inside else ""),
-                   key=f"{k}_delchk") and st.button("🗑️ Delete stage", key=f"{k}_del"):
+                   key=f"{k}_delchk") and st.button(":material/delete: Delete stage", key=f"{k}_del"):
         R.delete_stage(g, state["tasks"], sid)
         st.session_state.pop(f"flow_sel_{gid}", None)
         save_state(state)
@@ -10542,7 +10542,7 @@ def render_task_quick_edit(state: dict, g: dict, tid: str) -> None:
                              if (t.get("node") or "") in opts else 0, format_func=opts.get, key=f"{k}_u")
         due = None if done_ else c2.date_input(togo_label("Due", f"{k}_d", max(now().date(), dl.date())),
                                                value=max(now().date(), dl.date()), min_value=now().date(), key=f"{k}_d")
-        go = st.form_submit_button("💾 Save", type="primary")
+        go = st.form_submit_button(":material/save: Save", type="primary")
     if go and (title or "").strip():
         t.update(title=title.strip(), node=under or None)
         if due:
@@ -10624,7 +10624,7 @@ def render_goal_notes(state: dict, g: dict, only: str | None = None) -> None:
             c1, c2 = st.columns([2, 1])
             on = c1.selectbox("Pin it to", list(targets), format_func=targets.get, key=f"gn_on_{gid}")
             col = c2.selectbox("Colour", list(NOTE_COLOR_LABELS), format_func=NOTE_COLOR_LABELS.get, key=f"gn_col_{gid}")
-            if st.form_submit_button("📝 Add note", type="primary") and (txt or "").strip():
+            if st.form_submit_button(":material/edit_note: Add note", type="primary") and (txt or "").strip():
                 notes_.append({"id": uuid.uuid4().hex[:8], "text": txt.strip()[:400], "on": on, "color": col,
                                "created": now().isoformat()})
                 save_state(state)
@@ -10641,11 +10641,11 @@ def render_goal_notes(state: dict, g: dict, only: str | None = None) -> None:
             col = c2.selectbox("Colour", list(NOTE_COLOR_LABELS), format_func=NOTE_COLOR_LABELS.get, key=f"{k}_c",
                                index=list(NOTE_COLOR_LABELS).index(n.get("color", "yellow"))
                                if n.get("color", "yellow") in NOTE_COLOR_LABELS else 0)
-            if c3.button("💾 Save", key=f"{k}_s", use_container_width=True) and (txt or "").strip():
+            if c3.button(":material/save: Save", key=f"{k}_s", use_container_width=True) and (txt or "").strip():
                 n.update(text=txt.strip()[:400], on=on, color=col)
                 save_state(state)
                 st.rerun()
-            if c4.button("🗑️", key=f"{k}_x", use_container_width=True, help="Delete this note"):
+            if c4.button(":material/delete:", key=f"{k}_x", use_container_width=True, help="Delete this note"):
                 g["notes"] = [x for x in notes_ if x["id"] != n["id"]]
                 st.session_state.pop(f"flow_sel_{gid}", None)
                 save_state(state)
@@ -10665,7 +10665,7 @@ def render_quick_note(state: dict, g: dict, target: str, head) -> None:
         c1, c2 = st.columns([3, 1], vertical_alignment="center")
         col = c1.pills("Colour", list(NOTE_COLOR_LABELS), default="yellow", key=f"qn_col_{gid}",
                        format_func=lambda c: NOTE_COLOR_LABELS[c].split()[0], label_visibility="collapsed") or "yellow"
-        if c2.form_submit_button("📝 Add", type="primary", use_container_width=True) and (txt or "").strip():
+        if c2.form_submit_button(":material/edit_note: Add", type="primary", use_container_width=True) and (txt or "").strip():
             g.setdefault("notes", []).append({"id": uuid.uuid4().hex[:8], "text": txt.strip()[:400], "on": target,
                                               "color": col, "created": now().isoformat()})
             st.session_state.pop(f"flow_sel_{gid}", None)
@@ -10693,7 +10693,7 @@ def render_flow(state: dict, g: dict) -> None:
         return False
     with st.container(border=True, key=f"flow_ed_{gid}"):
         c1, c2 = st.columns([6, 1], vertical_alignment="center")
-        if c2.button("✕", key=f"flow_x_{gid}", help="Close the editor"):
+        if c2.button(":material/close:", key=f"flow_x_{gid}", help="Close the editor"):
             st.session_state.pop(f"flow_sel_{gid}", None)
             st.rerun()
         if sel.startswith("add:"):  # the ＋ badge: just a quick note, nothing else
@@ -10750,7 +10750,7 @@ def render_block_play(state: dict, t: dict, kp: str = "bp", inline: bool = False
         return
     running = state.get("timer")
     with (st.container() if inline else
-          st.popover("▶ Start a focus timer on it" if kp == "fbp" else "▶", help="Start the focus timer on this block",
+          st.popover(":material/play_arrow: Start a focus timer on it" if kp == "fbp" else ":material/play_arrow:", help="Start the focus timer on this block",
                      use_container_width=True)):
         if running:
             cur = next((x["title"] for x in state["tasks"] if x["id"] == running.get("task_id")), "another task")
@@ -10768,7 +10768,7 @@ def render_block_play(state: dict, t: dict, kp: str = "bp", inline: bool = False
                        f"One free pause banked per stretch.")
         else:
             st.caption("A set timer with your usual break setting.")
-        if st.button("▶️ Start", type="primary", use_container_width=True, key=f"{kp}_go_{t['id']}"):
+        if st.button(":material/play_arrow: Start", type="primary", use_container_width=True, key=f"{kp}_go_{t['id']}"):
             start_block(state, t, m, every)
             st.rerun()
 
@@ -10798,7 +10798,7 @@ def render_goal_edit(state: dict, g: dict, k0: str = "ge") -> None:
         c1, c2 = st.columns([2, 1])
         nw = c1.text_input("Why it matters", value=g.get("why", ""), key=f"{k0}_w_{g['id']}")
         nd = c2.date_input(togo_label("Target date", f"{k0}_d_{g['id']}", target), value=target, key=f"{k0}_d_{g['id']}")
-        if st.form_submit_button("💾 Save", type="primary") and (nt or "").strip():
+        if st.form_submit_button(":material/save: Save", type="primary") and (nt or "").strip():
             g.update(title=nt.strip(), why=(nw or "").strip(), target=nd.isoformat())
             moved_ = 0
             for x in state["tasks"]:  # tasks set relative to the due date move with it
@@ -10865,7 +10865,7 @@ def render_roadmap_planner(state: dict, g: dict, sel: str | None = None) -> None
         with st.form(f"rs_form_{gid}", clear_on_submit=True, border=False):
             name = st.text_input("Stage", placeholder="e.g. Literature review · Data analysis · Write-up")
             par = st.selectbox("Feeds into", list(opts), format_func=opts.get, key=f"rs_par_{gid}")
-            if st.form_submit_button("🧩 Add stage", type="primary") and (name or "").strip():
+            if st.form_submit_button(":material/extension: Add stage", type="primary") and (name or "").strip():
                 R.add_stage(g, name, par or None)
                 save_state(state)
                 flash(f"🧩 Stage **{name.strip()}** added. Book work blocks into it.")
@@ -10899,7 +10899,7 @@ with tab_goals:
             h1, h2 = st.columns([12, 1], vertical_alignment="center")
             h1.markdown(f"### {P.KINDS[g['event_kind']][0].split()[0] if g.get('event_kind') in P.KINDS else '🎯'} "
                         f"{g['title']}")
-            h2.button("▲" if g_open else "▼", key=f"gfold_{g['id']}", on_click=_toggle_fold, args=(state, fk_, True),
+            h2.button(":material/expand_less:" if g_open else ":material/expand_more:", key=f"gfold_{g['id']}", on_click=_toggle_fold, args=(state, fk_, True),
                       help="Fold this goal up" if g_open else "Open this goal")
             if not g_open:
                 n_open_ = sum(1 for t in gtasks if t["status"] == "open")
@@ -10945,7 +10945,7 @@ with tab_goals:
                     render_roadmap_planner(state, g)
 
             if gtasks and len(gtasks) >= 3 and n_done == len(gtasks) and not g.get("claimed"):
-                if st.button(f"🏆 Claim finish-line bonus (+{big} 🪙)", key=f"claim_{g['id']}",
+                if st.button(f":material/emoji_events: Claim finish-line bonus (+{big} 🪙)", key=f"claim_{g['id']}",
                              type="primary"):
                     g["claimed"] = True
                     bank(state, big, f"🏆 Goal complete: {g['title']}")
@@ -11148,9 +11148,9 @@ def render_focus_periods(state: dict) -> None:
     if st.session_state.get("_fx_kind") != kind:
         st.session_state["_fx_kind"], st.session_state["fx_back"] = kind, 0
     back = st.session_state.get("fx_back", 0)
-    if c2.button("‹", key="fx_prev", use_container_width=True, help="Earlier"):
+    if c2.button(":material/chevron_left:", key="fx_prev", use_container_width=True, help="Earlier"):
         st.session_state["fx_back"] = back = back + 1
-    if c3.button("›", key="fx_next", use_container_width=True, disabled=back == 0, help="Later"):
+    if c3.button(":material/chevron_right:", key="fx_next", use_container_width=True, disabled=back == 0, help="Later"):
         st.session_state["fx_back"] = back = max(0, back - 1)
     lo, hi, label = _period(kind, back, today)
     plo, phi, _ = _period(kind, back + 1, today)
@@ -11374,7 +11374,7 @@ with tab_garage:
             rpp = REPAIR_COST_PER_PT * (0.75 if "medic" in state.get("crew", []) else 1)  # 🩺 Noor
             afford = min(missing, int(max(state["coins"], 0) // rpp))
             if afford:
-                if st.button(f"🔧 Repair +{afford}% ({round(afford * rpp)} 🪙)"):
+                if st.button(f":material/build: Repair +{afford}% ({round(afford * rpp)} 🪙)"):
                     car["condition"] += afford
                     bank(state, -round(afford * rpp), "🔧 Repairs")
                     save_state(state)
@@ -11422,10 +11422,10 @@ with tab_garage:
                     _pv = paint_preview()
                     if k != cur_t:  # 👀 try any colour on the whole app (and on your kit) for about a minute
                         if _pv == k:
-                            if st.button("⏹ Stop preview", key=f"theme_pvstop_{k}", use_container_width=True):
+                            if st.button(":material/stop: Stop preview", key=f"theme_pvstop_{k}", use_container_width=True):
                                 st.session_state.pop("paint_preview", None)
                                 st.rerun()
-                        elif st.button("👀 Preview", key=f"theme_pv_{k}", use_container_width=True,
+                        elif st.button(":material/visibility: Preview", key=f"theme_pv_{k}", use_container_width=True,
                                        help=f"Paint the whole app {name} for about a minute. Free, only you see it."):
                             start_paint_preview(k)
                             st.rerun()
@@ -11512,7 +11512,7 @@ with tab_garage:
                              + (f" · ⭐ ×{pres} (+{int((prestige_mult(state) - 1) * 100)}% coins now)" if pres else ""))
             if ready_:
                 sure = st.checkbox("I'm retiring this build: every part back to stock", key="pres_sure")
-                if st.button("⭐ Retire the build", type="primary", disabled=not sure, key="pres_go"):
+                if st.button(":material/star: Retire the build", type="primary", disabled=not sure, key="pres_go"):
                     for k in PARTS:
                         car["parts"][k] = 0
                     state["prestige"] = pres + 1
@@ -11541,7 +11541,7 @@ with tab_garage:
                 c2.caption(f"🔒 Chassis limit L{pcap[key]}")
             else:
                 cost = part_cost(key, lv)
-                if state.get("tokens", {}).get("upgrade", 0) > 0 and c2.button("🔧 Install free (token)", key=f"tok_{key}"):
+                if state.get("tokens", {}).get("upgrade", 0) > 0 and c2.button(":material/build: Install free (token)", key=f"tok_{key}"):
                     state["tokens"]["upgrade"] -= 1
                     car["parts"][key] += 1
                     save_state(state)
@@ -11599,7 +11599,7 @@ with tab_race:
                             f"<div><small>Purse</small><b>🥇{g_['prize'][0]} 🥈{g_['prize'][1]} 🥉{g_['prize'][2]}</b></div></div>",
                             unsafe_allow_html=True)
                 cost_ = g_["fee"] + run_cost(state, g_)
-                if st.button(f"🏁 Start the Grand Prix · {cost_} 🪙", type="primary", key="gp_go",
+                if st.button(f":material/sports_score: Start the Grand Prix · {cost_} 🪙", type="primary", key="gp_go",
                              disabled=racing or not left_t or state["coins"] < cost_ or lvl < 1):
                     bank(state, -g_["fee"], f"🎟️ Entry: Sunday GP at {g_['name']}")
                     bank(state, -run_cost(state, g_), f"⛽ Running costs: {g_['name']}")
@@ -11618,7 +11618,7 @@ with tab_race:
                             f"<div><small>Purse</small><b>🥇{inv_['prize'][0]} 🥈{inv_['prize'][1]} 🥉{inv_['prize'][2]}</b></div>"
                             f"<div><small>Win</small><b>🏆 trophy</b></div></div>", unsafe_allow_html=True)
                 cost_ = inv_["fee"] + run_cost(state, inv_)
-                if st.button(f"🎟️ Accept · {cost_} 🪙", key="inv_go", disabled=racing, use_container_width=True):
+                if st.button(f":material/confirmation_number: Accept · {cost_} 🪙", key="inv_go", disabled=racing, use_container_width=True):
                     bank(state, -inv_["fee"], f"🎟️ Entry: Invitational at {inv_['name']}")
                     bank(state, -run_cost(state, inv_), f"⛽ Running costs: {inv_['name']}")
                     simulate_race(state, inv_, "inv")
@@ -11673,8 +11673,8 @@ with tab_race:
             if state["coins"] < track["fee"] + rc:
                 st.info("Can't cover the entry fee and running costs.")
             elif racing:
-                st.button("🏎️ Race in progress…", disabled=True)
-            elif st.button(f"🚦 Lights out · {track['fee'] + rc} 🪙", type="primary", disabled=not left_t,
+                st.button(":material/sports_motorsports: Race in progress…", disabled=True)
+            elif st.button(f":material/traffic: Lights out · {track['fee'] + rc} 🪙", type="primary", disabled=not left_t,
                            use_container_width=True):
                 bank(state, -track["fee"], f"🎟️ Entry: {track['name']}")
                 bank(state, -rc, f"⛽ Running costs: {track['name']}")
@@ -11798,7 +11798,7 @@ with tab_set:
                 status_rows(rows)
                 if s.get("journal_db"):
                     j1, j2 = st.columns(2)
-                    if j1.button("↻ Re-read journal template", use_container_width=True):
+                    if j1.button(":material/replay: Re-read journal template", use_container_width=True):
                         try:
                             s["journal_prompts"] = JN.read_prompts(Notion(tok), _journal_map(tok, s["journal_db"]))
                             save_state(state)
@@ -12036,11 +12036,11 @@ with tab_set:
                            f"restore or reset. The newest {BK.KEEP} are kept in Notion under “{BK.ROOT_TITLE}”.")
                 cfg_ = notion_cfg()
                 c1, c2 = st.columns(2)
-                if c1.button("📸 Back up now", use_container_width=True):
+                if c1.button(":material/photo_camera: Back up now", use_container_width=True):
                     _safe(BK.snapshot, Notion(cfg_[0]), cfg_[1], json.dumps(state, default=str), "manual", now())
                     flash("📸 Backed up.")
                     st.rerun()
-                if c2.button("↻ Show backups", use_container_width=True) or st.session_state.get("bk_list"):
+                if c2.button(":material/replay: Show backups", use_container_width=True) or st.session_state.get("bk_list"):
                     st.session_state["bk_list"] = _safe(BK.listing, Notion(cfg_[0]), cfg_[1]) or []
                 bl = st.session_state.get("bk_list")
                 if bl:
