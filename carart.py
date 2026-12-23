@@ -365,6 +365,86 @@ PROFILES["gt3r"] = _variant("rearfast", 4.62, 1.28, 2.507, WHEEL=("spoke", "#1e1
                             WING=5, FLARE=True)
 PROFILES["vsr"] = _variant("proto05", 5.1, 1.06, 3.148, TD=0.71)
 PROFILES["p963"] = _variant("proto", 5.1, 1.04, 3.148, TD=0.71)
+
+# ── Dec 2026: the cars that borrowed another car's outline get their own, traced from each car's side view to its
+# published length, height and wheelbase. Shapes only: no badges, logos or wordmarks. ──
+PROFILES["mx5"] = dict(  # ND MX-5: short overhangs, fenders that crest over the wheels, windscreen well back, tiny ducktail
+    WHEEL=("spoke", "#3a3d44", 8), LAMP="slim", EXH="twin",
+    L=3.915, H=1.235, WB=2.31, FO=0.78, TD=0.61, SILL=0.17, OPEN=True,
+    OUT=[(0.04, 0.2, "c"), (0.0, 0.37), (0.06, 0.55), (0.3, 0.66), (0.62, 0.74), (0.95, 0.78), (1.32, 0.82, "c"),
+         (1.84, 1.22, "c"), (1.9, 1.22, "c"), (1.98, 0.93, "c"), (2.9, 0.93), (3.4, 0.95), (3.78, 0.98, "c"),
+         (3.9, 0.92), (3.915, 0.72), (3.9, 0.42), (3.86, 0.22, "c")],
+    DLO=[(1.38, 0.85), (1.84, 1.19), (1.89, 1.19), (1.46, 0.85)],
+    B=None, DOORS=[1.4, 2.42], BELT=0.86, HEAD=(0.04, 0.46, 0.58, 0.66), TAIL=(3.72, 3.915, 0.8, 0.9),
+    HOOD=(0.35, 1.3), ROOF=None, DECK=3.62, CAP=None, HOOPS=(2.48, 2.62), HOOP_Z=1.03)
+PROFILES["gr86"] = dict(  # GR86: long hood, cabin set back, fastback glass into a short notched boot with a ducktail
+    WHEEL=("twin", "#2e3036", 5), LAMP="slim", EXH="twin",
+    L=4.265, H=1.31, WB=2.575, FO=0.86, TD=0.63, SILL=0.18,
+    OUT=[(0.04, 0.21, "c"), (0.0, 0.38), (0.05, 0.56), (0.3, 0.66), (0.8, 0.77), (1.38, 0.9, "c"),
+         (1.72, 1.12), (2.02, 1.29), (2.4, 1.31), (2.78, 1.27), (3.25, 1.12), (3.62, 1.02, "c"), (4.08, 1.0),
+         (4.16, 1.03, "c"), (4.265, 0.84), (4.25, 0.45), (4.21, 0.22, "c")],
+    DLO=[(1.45, 0.93), (2.02, 1.24), (2.72, 1.23), (3.22, 1.05), (1.45, 0.91)],
+    B=2.6, DOORS=[1.43, 2.6], BELT=0.93, HEAD=(0.03, 0.48, 0.6, 0.68), TAIL=(4.06, 4.265, 0.84, 0.95),
+    HOOD=(0.3, 1.3), ROOF=(2.05, 2.75), DECK=4.12, CAP=3.65)
+PROFILES["zcar"] = dict(  # Z (RZ34): long hood, roof peak early, one long slope to a sharp hatch lip, a tall flat tail
+    WHEEL=("twin", "#2e3036", 5), LAMP="tall", EXH="twin",
+    L=4.38, H=1.315, WB=2.55, FO=0.9, TD=0.67, SILL=0.17,
+    OUT=[(0.04, 0.22, "c"), (0.0, 0.4), (0.04, 0.6), (0.3, 0.71), (0.9, 0.81), (1.5, 0.9, "c"),
+         (1.86, 1.13), (2.15, 1.3), (2.45, 1.315), (2.9, 1.25), (3.45, 1.13), (3.95, 1.05), (4.22, 1.04, "c"),
+         (4.38, 0.93), (4.37, 0.45), (4.33, 0.23, "c")],
+    DLO=[(1.58, 0.94), (2.15, 1.25), (2.6, 1.26), (3.2, 1.13), (3.52, 1.04), (3.36, 1.0), (1.58, 0.92)],
+    B=None, DOORS=[1.56, 2.92], BELT=0.94, HEAD=(0.03, 0.5, 0.62, 0.74), TAIL=(4.25, 4.38, 0.86, 0.98),
+    HOOD=(0.3, 1.45), ROOF=(2.15, 2.85), DECK=4.15, CAP=3.75)
+PROFILES["supra"] = dict(  # GR Supra (A90): low long nose, cabin pushed back, double-bubble roof, high haunches, ducktail
+    WHEEL=("twin", "#3a3d44", 5), LAMP="slim", EXH="twin",
+    L=4.38, H=1.292, WB=2.47, FO=0.95, TD=0.67, SILL=0.16, FLARE=True,
+    OUT=[(0.04, 0.2, "c"), (0.0, 0.36), (0.05, 0.56), (0.35, 0.68), (0.95, 0.8), (1.58, 0.92, "c"),
+         (1.92, 1.13), (2.22, 1.28), (2.55, 1.292), (2.9, 1.24), (3.4, 1.1), (3.92, 1.03), (4.12, 1.07, "c"),
+         (4.38, 0.9), (4.37, 0.45), (4.33, 0.22, "c")],
+    DLO=[(1.66, 0.95), (2.22, 1.24), (2.75, 1.22), (3.42, 1.0), (1.66, 0.93)],
+    B=None, DOORS=[1.64, 2.88], BELT=0.95, HEAD=(0.03, 0.62, 0.6, 0.7), TAIL=(4.18, 4.38, 0.86, 0.96),
+    HOOD=(0.35, 1.5), ROOF=(2.25, 2.8), DECK=4.12, CAP=3.6, WING=2)
+PROFILES["gtr"] = dict(  # GT-R (R35): tall and square-shouldered, flat roof, the blade that kinks the rear window, high boot
+    WHEEL=("spoke", "#2e3036", 10), LAMP="tall", EXH="quad",
+    L=4.71, H=1.37, WB=2.78, FO=0.95, TD=0.71, SILL=0.17, FLARE=True,
+    OUT=[(0.04, 0.22, "c"), (0.0, 0.42), (0.04, 0.66), (0.3, 0.78), (0.95, 0.88), (1.58, 0.99, "c"),
+         (1.95, 1.2), (2.3, 1.36), (2.65, 1.37), (3.08, 1.35), (3.5, 1.2), (3.82, 1.12, "c"), (4.5, 1.1),
+         (4.66, 1.06, "c"), (4.71, 0.88), (4.7, 0.45), (4.66, 0.23, "c")],
+    DLO=[(1.64, 1.02), (2.3, 1.32), (3.02, 1.32), (3.4, 1.16), (3.26, 1.08), (1.64, 1.0)],
+    B=2.92, DOORS=[1.62, 2.92], BELT=1.02, HEAD=(0.03, 0.52, 0.68, 0.8), TAIL=(4.55, 4.71, 0.9, 1.0),
+    HOOD=(0.3, 1.5), ROOF=(2.3, 3.05), DECK=4.45, CAP=3.9, WING=3)
+PROFILES["z06"] = dict(  # Corvette Z06 (C8): cab-forward, short low nose, big side intake, long flat engine deck, tall tail
+    WHEEL=("spoke", "#1e1f23", 10), LAMP="slim", EXH="quad",
+    L=4.685, H=1.235, WB=2.722, FO=1.02, TD=0.70, SILL=0.14, MID=True, FLARE=True,
+    OUT=[(0.04, 0.18, "c"), (0.0, 0.33), (0.05, 0.5), (0.35, 0.61), (0.8, 0.71), (1.28, 0.82, "c"),
+         (1.7, 1.06), (2.05, 1.225), (2.4, 1.235), (2.85, 1.18), (3.5, 1.1), (4.15, 1.04), (4.5, 1.02, "c"),
+         (4.685, 0.92), (4.675, 0.45), (4.64, 0.2, "c")],
+    DLO=[(1.36, 0.86), (2.05, 1.19), (2.62, 1.18), (2.95, 1.0), (1.36, 0.84)],
+    B=None, DOORS=[1.36, 2.92], BELT=0.86, HEAD=(0.05, 0.5, 0.5, 0.58), TAIL=(4.52, 4.685, 0.84, 0.92),
+    HOOD=(0.3, 1.2), ROOF=(2.05, 2.7), DECK=4.4, CAP=4.3, WING=3,
+    INTAKE=[(2.98, 0.88), (3.5, 0.92), (3.46, 0.42), (3.02, 0.44)])
+PROFILES["gt3rs"] = dict(  # 911 GT3 RS (992): fender lamps above a low bonnet, one arc from the roof to the tail, big wing
+    WHEEL=("spoke", "#c9ccd2", 10), LAMP="tall", EXH="twin",
+    L=4.572, H=1.322, WB=2.457, FO=0.98, TD=0.69, SILL=0.15, MID=True, FLARE=True,
+    OUT=[(0.04, 0.19, "c"), (0.0, 0.34), (0.05, 0.54), (0.2, 0.7), (0.38, 0.78), (0.8, 0.82), (1.2, 0.87, "c"),
+         (1.58, 1.1), (1.95, 1.3), (2.3, 1.322), (2.75, 1.27), (3.3, 1.15), (3.85, 1.02), (4.3, 0.96, "c"),
+         (4.52, 0.9), (4.572, 0.78), (4.56, 0.45), (4.52, 0.21, "c")],
+    DLO=[(1.28, 0.92), (1.95, 1.26), (2.45, 1.27), (2.95, 1.15), (3.2, 1.0), (1.28, 0.9)],
+    B=2.55, DOORS=[1.26, 2.55], BELT=0.92, HEAD=(0.06, 0.44, 0.64, 0.78), TAIL=(4.36, 4.572, 0.82, 0.88),
+    HOOD=(0.4, 1.1), ROOF=(1.95, 2.65), DECK=4.15, CAP=3.6, WING=5)
+PROFILES["gt3r"] = dict(PROFILES["gt3rs"], WHEEL=("spoke", "#1e1f23", 6), L=4.619, H=1.28, WB=2.507, TD=0.71,
+                        SILL=0.13, GT3=True)
+PROFILES["m4gt3"] = dict(  # M4 GT3: tall upright nose, long bonnet, coupe roof, the kink in the rear window line, short boot
+    WHEEL=("spoke", "#1e1f23", 6), LAMP="slim", EXH="twin",
+    L=5.02, H=1.31, WB=2.917, FO=1.14, TD=0.71, SILL=0.13, GT3=True, FLARE=True,
+    OUT=[(0.04, 0.15, "c"), (0.0, 0.34), (0.02, 0.66), (0.14, 0.78), (0.65, 0.86), (1.65, 0.98, "c"),
+         (2.1, 1.2), (2.52, 1.3), (2.95, 1.31), (3.45, 1.26), (3.9, 1.1), (4.28, 1.03, "c"), (4.84, 1.0),
+         (4.98, 0.94, "c"), (5.02, 0.76), (5.0, 0.4), (4.95, 0.18, "c")],
+    DLO=[(1.75, 1.0), (2.5, 1.26), (3.35, 1.23), (3.9, 1.06), (3.78, 1.02), (1.75, 0.98)],
+    B=3.05, DOORS=[1.72, 3.05], BELT=1.0, HEAD=(0.03, 0.6, 0.64, 0.74), TAIL=(4.82, 5.02, 0.84, 0.94),
+    HOOD=(0.3, 1.6), ROOF=(2.5, 3.35), DECK=4.6, CAP=4.0, WING=5)
+PROFILES["wrx"] = dict(PROFILES["wrx"], HOODSCOOP=(0.5, 0.86))  # the STI's bonnet scoop
+PROFILES["p963"] = _variant("proto", 5.1, 1.06, 3.148, TD=0.71)   # LMDh: 5,100 mm long, 1,060 mm tall, 3,148 mm wheelbase
 BODIES = PROFILES  # (older name, kept for callers)
 
 K = 65.0          # SVG units per metre: every car is drawn to the same scale
@@ -648,6 +728,12 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
         g.append(f'<path d="M{dx_:.1f},{dy_:.1f} L{dx_ + 30:.1f},{dy_:.1f} M{dx_ + 6:.1f},{dy_:.1f} L{dx_ + 2:.1f},{dy_ + 6:.1f} '
                  f'M{dx_ + 16:.1f},{dy_:.1f} L{dx_ + 12:.1f},{dy_ + 6:.1f} M{dx_ + 26:.1f},{dy_:.1f} L{dx_ + 22:.1f},{dy_ + 6:.1f}" '
                  f'stroke="#111" stroke-width="2.4" fill="none"/>')
+    if p.get("HOODSCOOP"):  # bonnet scoop
+        (s0x, s0y), (s1x, s1y) = P(p["HOODSCOOP"][1], _z_at(p, p["HOODSCOOP"][1])), P(p["HOODSCOOP"][0], _z_at(p, p["HOODSCOOP"][0]))
+        g.append(f'<path d="M{s0x:.1f},{s0y + .5:.1f} L{s0x + 3:.1f},{s0y - 4:.1f} L{s1x - 6:.1f},{s1y - 3:.1f} L{s1x:.1f},{s1y + .5:.1f} Z" '
+                 f'fill="url(#{u}b)" stroke="#0b0c0e" stroke-width=".8"/>'
+                 f'<path d="M{s0x + 3:.1f},{s0y - 3.4:.1f} L{s0x + 3:.1f},{s0y:.1f}" stroke="#08090b" stroke-width="2"/>')
+    dark = "#2a2c32"  # wings, splitters and skirts: carbon that still reads on a dark page
     if p.get("DECK"):
         dx, dy = P(p["DECK"], _z_at(p, p["DECK"]))
         tier = max(aero, int(p.get("WING", 0)))
@@ -664,7 +750,7 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
             span = 54 if big else 44
             x_l = dx - 26
             g.append(f'<path d="M{x_l:.1f},{ty_:.1f} L{x_l + span:.1f},{ty_ - 3:.1f} L{x_l + span:.1f},{ty_ + 2:.1f} L{x_l:.1f},{ty_ + 4:.1f} Z" '
-                     f'fill="{dark}" stroke="#666" stroke-width=".6"/>'
+                     f'fill="{dark}" stroke="#8a8f99" stroke-width=".7"/>'
                      f'<rect x="{x_l - 2:.1f}" y="{ty_ - 5:.1f}" width="3" height="13" fill="{dark}"/>'
                      f'<path d="M{dx - 6:.1f},{ty_ + 2:.1f} Q{dx - 10:.1f},{dy - 6:.1f} {dx:.1f},{dy:.1f}" stroke="{dark}" stroke-width="3" fill="none"/>'
                      f'<path d="M{dx + 10:.1f},{ty_ + 1:.1f} Q{dx + 6:.1f},{dy - 6:.1f} {dx + 16:.1f},{dy:.1f}" stroke="{dark}" stroke-width="3" fill="none"/>')
