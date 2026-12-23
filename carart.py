@@ -496,10 +496,14 @@ def _z_at(p: dict, f: float) -> float:
     return best
 
 
+STYLE = "flat"  # "lit": soft 3D shading · "flat": clean banded vector paint · "line": blueprint line art
+
+
 def car_svg(model_body: str, color: str, number, parts: dict, condition: int, width: int = 440,
-            studio: bool = False) -> str:
+            studio: bool = False, style: str | None = None) -> str:
     """Side profile drawn to scale from the car's real proportions, with paint shading, glass, lights and every
     upgrade visible. studio=True adds a showroom floor, spotlight and reflection (for the Showroom)."""
+    style = style or STYLE
     p = PROFILES.get(model_body, PROFILES["sedan"])
     P = _geom(p)
     gt3 = bool(p.get("GT3"))
@@ -516,7 +520,7 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
     drop = min(5, (tires + aero) // 2 + (2 if gt3 else 0))
     num = html.escape(str(number))
     dark = "#15161a"
-    u = _uid(model_body, color, str(sorted(lv.items())), condition, studio, "v4")
+    u = _uid(model_body, color, str(sorted(lv.items())), condition, studio, "v4", style)
     hi, lo, sh = _mix(color, "#ffffff", .16), _mix(color, "#000000", .34), _mix(color, "#000000", .6)  # the light does the rest
     out_pts = [P(r[0], r[1]) + tuple(r[2:]) for r in p["OUT"]]
     top = _spline(out_pts)
@@ -528,10 +532,14 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
     roof_y = GROUND - p["H"] * K
     belt_y = GROUND - p["BELT"] * K
     g = [f'<defs>'
-         f'<linearGradient id="{u}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{hi}"/>'
-         f'<stop offset=".42" stop-color="{color}"/><stop offset=".74" stop-color="{lo}"/><stop offset="1" stop-color="{sh}"/>'
-         f'</linearGradient>'
-         f'<linearGradient id="{u}g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a5f78"/>'
+         + (f'<linearGradient id="{u}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{hi}"/>'
+            f'<stop offset=".42" stop-color="{color}"/><stop offset=".74" stop-color="{lo}"/><stop offset="1" stop-color="{sh}"/>'
+            f'</linearGradient>' if style != "flat" else
+            f'<linearGradient id="{u}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{_mix(color, "#ffffff", .22)}"/>'
+            f'<stop offset=".44" stop-color="{_mix(color, "#ffffff", .1)}"/><stop offset=".44" stop-color="{color}"/>'
+            f'<stop offset=".7" stop-color="{color}"/><stop offset=".7" stop-color="{_mix(color, "#000000", .28)}"/>'
+            f'<stop offset="1" stop-color="{_mix(color, "#000000", .42)}"/></linearGradient>')
+         + f'<linearGradient id="{u}g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a5f78"/>'
          f'<stop offset=".5" stop-color="#151c26"/><stop offset="1" stop-color="#0a0d12"/></linearGradient>'
          f'<radialGradient id="{u}h" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fffbe6"/>'
          f'<stop offset=".5" stop-color="#ffe9a8" stop-opacity=".55"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/>'
@@ -557,7 +565,7 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
     # paint, then light and shadow clipped to the body: shoulder highlight band, lower-body shadow, a soft sweep
     for wx in (rx, fx):  # wheel wells: dark inside the arch, so the tyre sits in the body instead of floating
         g.append(f'<circle cx="{wx:.1f}" cy="{wy:.1f}" r="{arch - .4:.1f}" fill="#060608"/>')
-    g.append(f'<path d="{body}" fill="url(#{u}b)" filter="url(#{u}L)"/>'
+    g.append(f'<path d="{body}" fill="url(#{u}b)"' + (f' filter="url(#{u}L)"' if style != "flat" else '') + '/>'
              f'<path d="{body}" fill="none" stroke="#0b0c0e" stroke-width="1.1" stroke-linejoin="round"/>'
              # the horizon: sky reflecting in the upper flanks, the ground in the lower ones, meeting at a soft line
              f'<rect x="{rear - 5}" y="{belt_y - 2:.1f}" width="{front - rear + 10:.1f}" height="{sill - belt_y + 4:.1f}" '
@@ -800,6 +808,30 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
     shadow = (f'<g filter="url(#{u}S)"><ellipse cx="{CX:.1f}" cy="{GROUND + 1.5}" rx="{(front - rear) / 2 + 2:.1f}" ry="4.6" fill="#000" opacity=".6"/>'
               f'<ellipse cx="{rx:.1f}" cy="{GROUND + .5}" rx="{rt + 3:.1f}" ry="2.6" fill="#000" opacity=".75"/>'
               f'<ellipse cx="{fx:.1f}" cy="{GROUND + .5}" rx="{rt + 3:.1f}" ry="2.6" fill="#000" opacity=".75"/></g>')
+    if style == "line":  # blueprint: the same drawing traced to its edges, in the paint colour, with real dimensions
+        ink = _mix(color, "#ffffff", .45)
+        bp = (f'<defs><filter id="{u}B" x="-2%" y="-10%" width="104%" height="120%" color-interpolation-filters="sRGB">'
+              f'<feColorMatrix in="SourceGraphic" type="saturate" values="0" result="g"/>'
+              f'<feConvolveMatrix in="g" order="3" kernelMatrix="-1 -1 -1 -1 8 -1 -1 -1 -1" preserveAlpha="true" result="e"/>'
+              f'<feColorMatrix in="e" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  2.2 2.2 2.2 0 -.12" result="ea"/>'
+              f'<feMorphology in="SourceAlpha" operator="erode" radius="1" result="er"/>'
+              f'<feComposite in="SourceAlpha" in2="er" operator="out" result="ol"/>'
+              f'<feMerge result="m"><feMergeNode in="ea"/><feMergeNode in="ol"/></feMerge>'
+              f'<feFlood flood-color="{ink}"/><feComposite in2="m" operator="in"/></filter>'
+              f'<pattern id="{u}G" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10,0 L0,0 L0,10" fill="none" '
+              f'stroke="#7fb4ff" stroke-opacity=".09" stroke-width=".5"/></pattern></defs>')
+        dim = lambda x0, x1, y, t: (f'<path d="M{x0:.1f},{y:.1f} L{x1:.1f},{y:.1f} M{x0:.1f},{y - 3:.1f} l0,6 M{x1:.1f},{y - 3:.1f} l0,6" '
+                                    f'stroke="#9cc4ff" stroke-opacity=".55" stroke-width=".6"/><text x="{(x0 + x1) / 2:.1f}" y="{y - 2:.1f}" '
+                                    f'font-size="6" font-family="Arial,sans-serif" text-anchor="middle" fill="#9cc4ff" fill-opacity=".8">{t}</text>')
+        hy = GROUND - p["H"] * K
+        dims = (dim(rear, front, GROUND + 12, f'{L:.2f} m') + dim(rx, fx, GROUND + 4.5, f'{WB:.2f} m wheelbase')
+                + f'<path d="M{rear - 8:.1f},{hy:.1f} L{rear - 8:.1f},{GROUND:.1f}" stroke="#9cc4ff" stroke-opacity=".55" stroke-width=".6"/>'
+                f'<text x="{rear - 10:.1f}" y="{(hy + GROUND) / 2:.1f}" font-size="6" font-family="Arial,sans-serif" text-anchor="end" '
+                f'fill="#9cc4ff" fill-opacity=".8">{p["H"]:.2f}</text>'
+                f'<path d="M-20,{GROUND:.1f} L380,{GROUND:.1f}" stroke="#9cc4ff" stroke-opacity=".35" stroke-width=".6" stroke-dasharray="3 2"/>')
+        return (f'<svg viewBox="-14 14 384 132" width="100%" style="max-width:{width}px;border-radius:12px" xmlns="http://www.w3.org/2000/svg">'
+                f'{bp}<rect x="-14" y="14" width="384" height="132" fill="#0d1a2e"/><rect x="-14" y="14" width="384" height="132" fill="url(#{u}G)"/>'
+                f'<g filter="url(#{u}B)">{car_g}</g>{dims}</svg>')
     if not studio:
         return (f'<svg viewBox="-6 20 368 112" width="100%" style="max-width:{width}px" xmlns="http://www.w3.org/2000/svg">'
                 f'{shadow}{car_g}</svg>')
