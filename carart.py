@@ -452,6 +452,25 @@ for _k, _v in _TRACED.items():
     PROFILES[_k] = {**PROFILES.get(_k, PROFILES[_TRACE_BASE.get(_k, "sedan")]), **_v}
 PROFILES["super3"] = PROFILES["super2"]                                   # Acura NSX: the same NC1 shape
 PROFILES["gt3r"] = dict(PROFILES["gt3rs"], WHEEL=("spoke", "#1e1f23", 6), TD=0.71, SILL=0.13, GT3=True)
+# race cars built on traced road cars: re-derive them now that their bases come from photos
+_s2 = PROFILES["super2"]
+PROFILES["gt3"] = _scaled(_s2, 4.64 / _s2["L"], 1.16 / _s2["H"], L=4.64, H=1.16, WB=2.665, TD=0.71, SILL=0.14, GT3=True,
+                          WING=5, FLARE=True, WHEEL=PROFILES["gt3"].get("WHEEL"))
+PROFILES["gt3evo"] = dict(PROFILES["gt3"])
+_h = PROFILES["hatch"]
+PROFILES["tcr"] = _scaled(_h, 4.6 / _h["L"], 1.36 / _h["H"], L=4.6, H=1.36, TD=0.68, SILL=0.12, GT3=True,
+                          WING=5, FLARE=True, WHEEL=("spoke", "#1e1f23", 6))
+
+# ── four-door cars: front door from the A-pillar to the B-pillar, rear door from the B-pillar to just ahead of the
+# rear arch, a handle on each, and a pillar splitting the rear door glass from the fixed quarter glass where the car has one
+for _k in ("sedan", "tsx", "tlx", "tlx1", "evo", "wrx", "integra_s", "hatch", "tcr"):
+    _p = dict(PROFILES[_k])
+    _b = _p.get("B") or _p["DOORS"][1]
+    _r = min(_p["DOORS"][-1], _p["FO"] + _p["WB"] - _p["TD"] / 2 - .04)
+    _p.update(DOORS4=True, B=_b, DOORS=[min(_p["DOORS"][0], min(q[0] for q in _p["DLO"]) - .02), _b, _r])
+    if max(q[0] for q in _p["DLO"]) > _r + .12:
+        _p["C"] = _r - .02
+    PROFILES[_k] = _p
 BODIES = PROFILES  # (older name, kept for callers)
 
 K = 65.0          # SVG units per metre: every car is drawn to the same scale
@@ -612,7 +631,8 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
              f'<path d="M{CX + 30},{roof_y - 4:.1f} L{CX + 64},{roof_y - 4:.1f} L{CX + 30},{belt_y + 2:.1f} L{CX - 4},{belt_y + 2:.1f} Z" fill="#9fc3e6" opacity=".08"/>'
              + (f'<rect x="{P(p["B"], 0)[0] - 2.4:.1f}" y="{roof_y - 4:.1f}" width="4.8" height="{belt_y - roof_y + 6:.1f}" fill="#0b0c0f"/>'
                 if p.get("B") else "")
-             + (f'<path d="M{P(p["C"], 0)[0]:.1f},{roof_y - 4:.1f} L{P(p["C"], 0)[0] + 8:.1f},{belt_y + 4:.1f} L{P(p["C"], 0)[0] + 3:.1f},{belt_y + 4:.1f} Z" fill="#0b0c0f"/>'
+             + (f'<path d="M{P(p["C"], 0)[0] - 2.2:.1f},{roof_y - 4:.1f} L{P(p["C"], 0)[0] + 2.2:.1f},{roof_y - 4:.1f} '
+                f'L{P(p["C"], 0)[0] + 3.4:.1f},{belt_y + 4:.1f} L{P(p["C"], 0)[0] - 1:.1f},{belt_y + 4:.1f} Z" fill="#0b0c0f"/>'
                 if p.get("C") else "")
              + '</g>')
     # roll cage through the glass (weight 4+)
@@ -631,24 +651,34 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
         sx, sy = P(h0 - .35, p["BELT"] + .2)
         g.append(f'<path d="M{sx - 10:.1f},{belt_y:.1f} Q{sx - 6:.1f},{sy:.1f} {sx + 6:.1f},{sy:.1f} L{sx + 8:.1f},{belt_y:.1f} Z" fill="#7a1d1d"/>')
     # door cuts, handle, mirror, fuel door, side marker
+    def _seam_end(x_):  # a seam stops at the wheel arch if it reaches it, the sill otherwise
+        for wx in (rx, fx):
+            if abs(x_ - wx) < arch:
+                return min(sill, wy - (arch ** 2 - (x_ - wx) ** 2) ** .5) - 1
+        return sill - 1
     for k_, f_ in enumerate(p["DOORS"]):
         x_ = P(f_, 0)[0]
-        g.append(f'<path d="M{x_:.1f},{belt_y + 1:.1f} L{x_ + (1.5 if k_ == 0 else -1.5):.1f},{sill - 1:.1f}" stroke="#000" stroke-opacity=".45" stroke-width="1"/>'
-                 f'<path d="M{x_ + 1:.1f},{belt_y + 1:.1f} L{x_ + 2.5:.1f},{sill - 1:.1f}" stroke="#fff" stroke-opacity=".1" stroke-width=".6"/>')
+        ye = _seam_end(x_)
+        g.append(f'<path d="M{x_:.1f},{belt_y + 1:.1f} L{x_ + (1.5 if k_ == 0 else -1.5):.1f},{ye:.1f}" stroke="#000" stroke-opacity=".5" stroke-width="1.1"/>'
+                 f'<path d="M{x_ + 1:.1f},{belt_y + 1:.1f} L{x_ + 2.5:.1f},{ye:.1f}" stroke="#fff" stroke-opacity=".1" stroke-width=".6"/>')
     for f_, z_ in p.get("CUTS", []):  # prototype: wheel fenders are separate panels standing off the tub
         x_, y_ = P(f_, z_)
         g.append(f'<path d="M{x_:.1f},{y_:.1f} Q{x_ - 3:.1f},{(y_ + sill) / 2:.1f} {x_ + 1:.1f},{sill:.1f}" stroke="#000" '
                  f'stroke-opacity=".55" stroke-width="1.4" fill="none"/><path d="M{x_ + 1.5:.1f},{y_ + 1:.1f} Q{x_ - 1.5:.1f},{(y_ + sill) / 2:.1f} '
                  f'{x_ + 2.5:.1f},{sill:.1f}" stroke="#fff" stroke-opacity=".12" stroke-width=".8" fill="none"/>')
-    hx = P(p["DOORS"][1] - .25 if len(p["DOORS"]) > 1 else p["DOORS"][0] + .5, 0)[0]
-    g.append(f'<rect x="{hx:.1f}" y="{belt_y + 6:.1f}" width="10" height="2.4" rx="1.2" fill="#000" opacity=".45"/>'
-             f'<rect x="{hx:.1f}" y="{belt_y + 6:.1f}" width="10" height=".9" rx=".45" fill="#fff" opacity=".22"/>')
+    handles = [d_ - .25 for d_ in p["DOORS"][1:]] if p.get("DOORS4") else \
+        [p["DOORS"][1] - .25 if len(p["DOORS"]) > 1 else p["DOORS"][0] + .5]
+    for hf in handles:  # one handle per door
+        hx = P(hf, 0)[0]
+        g.append(f'<rect x="{hx:.1f}" y="{belt_y + 6:.1f}" width="10" height="2.4" rx="1.2" fill="#000" opacity=".45"/>'
+                 f'<rect x="{hx:.1f}" y="{belt_y + 6:.1f}" width="10" height=".9" rx=".45" fill="#fff" opacity=".22"/>')
     mx, my = P(p["DOORS"][0] + .12, p["BELT"] + .05)
     g.append(f'<path d="M{mx - 1:.1f},{my + 1.5:.1f} l5,-2" stroke="#0b0c0e" stroke-width="1.6"/>'
              f'<path d="M{mx + 2:.1f},{my - 1:.1f} l8.5,-3.4 q3.6,.2 2.8,4.4 l-9,2.8 q-2.6,-.6 -2.3,-3.8 Z" fill="url(#{u}b)" '
              f'stroke="#0b0c0e" stroke-width=".8"/><path d="M{mx + 3.2:.1f},{my - .6:.1f} l7.6,-3" stroke="#fff" stroke-opacity=".35" stroke-width=".7"/>')
     if not p.get("PROTO"):
-        g.append(f'<circle cx="{rx + arch + 9:.1f}" cy="{belt_y + 7:.1f}" r="3" fill="none" stroke="#000" stroke-opacity=".35"/>')
+        fdx = P(FO + WB + .12, 0)[0] if p.get("DOORS4") else rx + arch + 9  # fuel door on the rear quarter panel
+        g.append(f'<circle cx="{fdx:.1f}" cy="{belt_y + 7:.1f}" r="3" fill="none" stroke="#000" stroke-opacity=".35"/>')
         g.append(f'<rect x="{fx + arch + 3:.1f}" y="{belt_y + 10:.1f}" width="6" height="2.2" rx="1" fill="#ff9f1c" opacity=".85"/>')
     if p.get("INTAKE"):
         ip = _spline([P(*r) + ("c",) for r in p["INTAKE"]], closed=True)
