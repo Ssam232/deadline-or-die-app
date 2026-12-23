@@ -4338,7 +4338,7 @@ def render_qualify_form(state: dict) -> None:
                     use_container_width=True):  # short, so it stays one line beside Lock in
         start_dt = start_picker(f"q_start{fk}", default="30m")
         due_t = due_picker(f"q_due{fk}")
-    verb = "➕ Add to today" if qualified_ else "🚦 Lock in"
+    verb = ":material/add: Add to today" if qualified_ else ":material/traffic: Lock in"
     go_ = c2.button(f"{verb} · {min_label(real)}" if real else verb, type="primary", use_container_width=True,
                     key=f"q_lock{fk}")
     start_t = (start_dt or now()).time()
