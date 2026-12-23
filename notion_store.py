@@ -217,6 +217,13 @@ def dashboard_content(save: dict, tz, app_url: str | None = None, now: datetime 
             out.append(seg(f"🚦 NOT QUALIFIED — lock in today's mission by {stt['deadline']:%I:%M %p}\n",
                            bold=True, color="orange"))
             today_color = "orange_background"
+            try:  # 🎯 the block the app's Quick start offers: the morning brief reads it from here
+                import qpick as QP
+                line = QP.pit_wall_line(save, now, daily.gday(save, now).isoformat())
+                if line:
+                    out.append(seg(line + "\n"))
+            except Exception:  # noqa: BLE001 — a pick must never break the Pit Wall
+                pass
         elif not stt["qualified"]:
             out.append(seg("🚨 Missed qualifying — the safety car is out\n", bold=True, color="red"))
             today_color = "red_background"

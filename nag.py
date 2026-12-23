@@ -549,6 +549,15 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
                 body += ("\n\n🎄 Holiday" if daily.on_holiday(save, now.date()) else "\n\n🚦 Weekend") + ": qualifying is optional. Lock in any time today for +15 fuel."
             elif not stt["qualified"]:
                 body += f"\n\n🚦 Qualifying closes {stt['deadline']:%I:%M %p} — lock in today's mission."
+            if not stt["rest"] and not stt["qualified"]:
+                try:  # ⚡ the same pick as the app's Quick start and the Pit Wall: one tap in the app locks it in
+                    import qpick as QP
+                    p_ = QP.pick(save, now, daily.gday(save, now).isoformat())
+                    if p_:
+                        body += (f"\n⚡ Quick start: {p_['minutes']} min on {p_['item']['title'][:60]} "
+                                 f"({p_['why']}). One tap in the app.")
+                except Exception:  # noqa: BLE001 — never lose the briefing over a pick
+                    pass
             body += f"\n📅 Day streak: {stt['day_streak']}"
             import shield as SH
             _off = SH.comeback_offer(save, now)
