@@ -105,7 +105,10 @@ def main() -> int:
     if mode not in ("run", "force", "process"):
         emit({"error": f"unknown mode {mode!r}"})
         return 1
-    rep = A.process_outside(n, parent, ids, save, now, TZ, "admin workflow", force_cold=(mode == "force"))
+    rep = A.process_outside(n, parent, ids, save, now, TZ, "admin workflow", force_cold=(mode == "force"),
+                            topic=os.getenv("NTFY_TOPIC") or None, click=os.getenv("APP_URL") or None)
+    if rep.get("applied") and not os.getenv("NTFY_TOPIC"):
+        rep["alarms"] = {"error": "NTFY_TOPIC is empty in the GitHub secrets, so phone alarms weren't synced"}
     if rep.get("waiting"):
         rep["note"] = (f"The app was active {rep['app_quiet_min']} min ago, so the command(s) wait: the app applies "
                        f"them on its next tap, or the nagger does once it's been quiet {A.COLD_MIN} min.")

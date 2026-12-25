@@ -1134,10 +1134,44 @@ def app_quiet_min(save: dict, info: dict, now: datetime, tz) -> float:
 
 
 # ─────────────── applying the queue outside the app (workflow / nagger) ───────────────
+def plan_alarms(save: dict, now: datetime, tz) -> tuple | None:
+    """⏰ What the phone's queued alarms need after these changes: (to post, to cancel, profile). Updates the save's own
+    map of what's queued, like the app does. None if it can't be worked out (the change itself still goes through)."""
+    try:
+        import alarms as AL
+        import insights as I
+        prof = I.profile(save, now.date(), tz)  # same profile as the app and the nagger → the same plan
+        post, cancel, save["alarms"] = AL.diff(AL.plan(save, now, prof), save.get("alarms", {}), now)
+        return post, cancel, prof
+    except Exception:  # noqa: BLE001 — alarms are best-effort, the nagger re-syncs them later
+        return None
+
+
+def send_alarms(save: dict, topic: str, now: datetime, todo: tuple | None, click: str | None) -> dict:
+    """Queue/cancel them on ntfy (one retry), then sweep out anything still held that the plan doesn't want.
+    Counts and error types only: an error's own text could quote the secret topic."""
+    if todo is None:
+        return {"error": "couldn't work out the alarms; the nagger re-syncs them on its next run"}
+    import alarms as AL
+    post, cancel, prof = todo
+    out = {"queued": len(post), "cancelled": len(cancel)}
+    try:
+        bad = set(AL.send(topic, post, cancel, click))
+        if bad:
+            bad = AL.send(topic, [a for a in post if a["seq"] in bad], [a for a in cancel if a["seq"] in bad], click)
+        out["failed"] = len(bad)
+        out["swept"] = len(AL.reconcile(save, topic, now, prof, ghosts_only=True)[1])
+    except Exception as e:  # noqa: BLE001
+        out["error"] = type(e).__name__
+    return out
+
+
 def process_outside(n: Notion, parent: str, ids: dict, save: dict, now: datetime, tz, by: str,
-                    force_cold: bool = False) -> dict:
+                    force_cold: bool = False, topic: str | None = None, click: str | None = None) -> dict:
     """Apply queued commands straight to the Notion save, but only when the app is cold. Backs up first, bumps the
-    rev well past any open tab's copy, pushes the touched task rows, rewrites each block with its result."""
+    rev well past any open tab's copy, pushes the touched task rows, rewrites each block with its result.
+    topic: the ntfy topic, to bring the phone's queued alarms in line too (the nagger leaves it out: it syncs its own
+    right after)."""
     from notion_store import save_json, upsert_task, update_dashboard
     page = ensure_page(n, parent)
     info = read_page(n, page)
@@ -1175,8 +1209,11 @@ def process_outside(n: Notion, parent: str, ids: dict, save: dict, now: datetime
                 except Exception as e:  # noqa: BLE001 — the app re-pushes rows on its next save anyway
                     r["summary"] += f" (Notion row not updated: {e})"[:120]
         had_row = [x for x in touched if x[1].get("sync_page")]
+        alarms = plan_alarms(save, now, tz) if topic else None
         push_rows([x for x in touched if not x[1].get("sync_page")])  # a new task gets its row before the save is
         save_json(n, ids["save_page"], save, budget=30)               # written, so the app never adds a second one
+        if topic:  # ⏰ only once the save is written: a cancelled task's countdown must not still buzz
+            rep["alarms"] = send_alarms(save, topic, now, alarms, click or save.get("settings", {}).get("app_url"))
         push_rows(had_row)
         if ids.get("dashboard"):
             try:
