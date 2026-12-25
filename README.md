@@ -290,9 +290,13 @@ Once you own all 14 cars and every part is at L7, Garage → ⭐ Prestige lets y
 Small fixes no longer need a code change or a reloaded tab. Claude (or you, from GitHub → Actions → **Admin** → Run
 workflow) queues a command; it's applied by whoever holds the newest copy of the save:
 
-- **the app**, on your next tap (it checks the queue on load and every 5 min), or
+- **the app**, on your next tap (it checks the queue on load, every 5 min, and right before it charges you for
+  anything, so a check-in you asked for in time is never beaten by the flake it was meant to prevent), or
 - **the Admin workflow / the nagger**, but only once the app has been quiet for 20 min, so an open tab can't save an
   older copy over the change. They back up the save first (🗄️ Backups (auto)).
+
+A finish or a check-in counts from when you asked (the time Notion stamped on the command), not from when the app got
+to it: asked at 9 PM and applied after midnight, it's still that evening's.
 
 Every command and its result (what changed, the old values) stays as a code block on the **🛠️ Deadline or Die — Admin**
 page in Notion: that's the audit log. The page also shows the app's last check-in and the nagger's last run.
@@ -307,7 +311,9 @@ but to keep them out of GitHub entirely, add them as code blocks on the Admin pa
 
 | op | fields | does |
 |---|---|---|
-| `complete` | `task`, `note` | finishes an open task, pays its listed reward + XP, streak +1 (no pit crate) |
+| `task_add` | `title`, `due` (+ `minutes`, `category`, `goal`, `details`, `consequence`) | adds a task, priced like one added in the app |
+| `task_add` with `done: true` | `title`, `minutes`, `note`, proof (+ `category`, `goal`, `link`) | logs something already finished: see below |
+| `complete` | `task`, `note` (+ `link`, proof) | finishes an open task, pays its listed reward + XP, streak +1 (no pit crate). Works on a row that's still only in the Notion Tasks table |
 | `redeem` | `task`, `note` | a miss within 72 h: half the penalty back, half the XP, penalty served |
 | `cancel` | `task`, `note` | takes an open task off the board, no penalty |
 | `move` | `task`, `due` | new deadline (`2026-12-20` = 11:59 PM, or `2026-12-20 17:00`) |
@@ -327,6 +333,23 @@ but to keep them out of GitHub entirely, add them as code blocks on the Admin pa
 
 `task` is an id or a title that matches exactly one task; `commitment` likewise (id or name), `goal` likewise (id or title).
 `days` takes `["Tue","Wed","Sat"]`, `"Tue/Wed/Sat"` or `[1,2,5]` (0 = Mon).
+
+**✅ Logging something you already did.** One command, no need to open the app first:
+
+```json
+{"op": "task_add", "title": "Korean calligraphy", "done": true, "minutes": 150, "category": "life",
+ "note": "Lettered the ribbons on three snowman jars", "photo_sha256": "<sha256 of the file you sent in chat>"}
+```
+
+- **Proof** follows the app's own form: a note of a real sentence, plus a picture. `photo_sha256` is the fingerprint of
+  a file you sent in chat (`sha256sum <file>`); `photo` is a Notion link to the picture, or to a page inside the
+  Deadline or Die page that holds it. Either way a file counts once. Up to 45 min can go without a picture, 3 times a
+  day (the 📞 off-screen allowance). A `link` alone is enough only under 90 min with strict proof off.
+- **Pay** is what the app pays for work logged after the fact: a quarter of the listed reward, less again past 10
+  claimed hours that day, streak +1, no crate, no bonuses. A task chat added itself is always held to that, whatever
+  `reward` a command asks for. Added first and finished 10+ minutes later, it pays in full.
+- **Doubles** are refused: an open task with the same title, or one finished the same day (`force: true` if it really
+  happened twice).
 
 **🔗 Linked quotas.** A commitment can belong to a goal (`goal`): it shows on the goal card. A 🎯 quota with `todo: true`
 puts "🎯 <name>" on your to-do list on each allowed day while the week still needs visits, so it's offered when you

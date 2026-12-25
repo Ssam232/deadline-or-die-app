@@ -358,7 +358,7 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
         admin_rep = ADM.process_outside(n, parent, ids, save, now, TZ, "nagger")
         if admin_rep.get("applied") or admin_rep.get("waiting") or admin_rep.get("error"):
             print(f"::notice title=admin queue::{json.dumps({k: admin_rep.get(k) for k in ('queued', 'waiting', 'app_quiet_min', 'error')})}"
-                  + "".join(f" | {r['state']}: {r['summary'][:120]}" for r in admin_rep.get("applied", [])))
+                  + "".join(f" | {r['state']}" for r in admin_rep.get("applied", [])))  # public log: never the summary
     except Exception as e_:  # noqa: BLE001 — the queue never stops the nags
         admin_rep = {"error": f"{type(e_).__name__}: {e_}"[:200]}
         print(f"::warning title=admin queue::{admin_rep['error']}")

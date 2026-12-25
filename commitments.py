@@ -34,6 +34,7 @@ Everything that costs or pays scales with your level factor, so it never gets ea
 """
 from __future__ import annotations
 
+import copy
 import math
 import uuid
 from datetime import date, datetime, timedelta
@@ -350,6 +351,13 @@ def settle(save: dict, now: datetime, bank, lf: float) -> list[str]:
                 s, e = s + timedelta(days=7), e + timedelta(days=7)
     save["commit_settled"] = now.isoformat()
     return msgs
+
+
+def charge_due(save: dict, now: datetime) -> bool:
+    """Would settle() flake a slot or close a short quota week right now? Tried on a copy; the save isn't touched."""
+    trial = dict(save, commitments=copy.deepcopy(save.get("commitments", [])),
+                 attendance=copy.deepcopy(save.get("attendance", {})))
+    return bool(settle(trial, now, lambda *a: None, 1.0))
 
 
 def counts(c: dict) -> bool:

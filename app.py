@@ -1311,12 +1311,17 @@ def _admin_read(token: str, parent: str) -> tuple[str, dict]:
         raise
 
 
+def _beat_errors() -> list[str]:
+    """What the background writes to the Admin page ran into; the next sync moves it into the Notion log."""
+    import sys as _sys
+    return _sys.__dict__.setdefault("_dod_beat_err", [])
+
+
 def _beat_async(n: Notion, page: str, info: dict, data: dict) -> None:
     """💓 The heartbeat is one small write nobody waits on: send it in the background (a failure shows in the
     Notion log on the next sync, as before)."""
     import admin as ADM
-    import sys as _sys
-    box = _sys.__dict__.setdefault("_dod_beat_err", [])
+    box = _beat_errors()
 
     def run():
         try:
@@ -1327,22 +1332,77 @@ def _beat_async(n: Notion, page: str, info: dict, data: dict) -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
-def admin_inbox(state: dict, pf: SP.Prefetch | None = None) -> list[tuple[str, str]]:
+def charge_due(state: dict, n_: datetime) -> bool:
+    """Is this run about to take something from you: anything needs_settle covers, a flake, a short quota week, or a
+    missed qualifying?"""
+    return needs_settle(state, n_) or daily.qualify_charge_due(state, n_) or CM.charge_due(state, n_)
+
+
+def admin_before_charge(state: dict, pf: SP.Prefetch | None = None) -> None:
+    """🛠️ Right before a charge: apply what you already asked for in chat, so a queued check-in, finish or move is
+    never beaten by the penalty it was meant to prevent. At most one look a minute, and a Notion hiccup only means
+    the normal pass (after the page is drawn) picks the queue up, as before."""
+    if time.time() - st.session_state.get("_admin_checked", 0) < 60:
+        return
+    st.session_state["_admin_checked"] = time.time()
+    try:
+        msgs = admin_inbox(state, pf, early=True)
+    except Exception as e:  # noqa: BLE001 — the admin queue never blocks the app
+        note_sync_errors([f"admin queue (before a charge): {e}"])
+        return
+    st.session_state.setdefault("flash", []).extend(msgs)
+
+
+def _admin_record(n: Notion, pairs: list[tuple[dict, dict]]) -> list[str]:
+    """Write results back to their blocks. One that doesn't land stays queued there; the save remembers it was
+    applied, so the next pass only writes its result again."""
+    import admin as ADM
+    errs = []
+    for c, r in pairs:
+        try:
+            ADM.record(n, c, r)
+        except Exception as e:  # noqa: BLE001
+            errs.append(f"admin result: {e}"[:240])
+    return errs
+
+
+def admin_inbox(state: dict, pf: SP.Prefetch | None = None, early: bool = False) -> list[tuple[str, str]]:
     """🛠️ Apply commands queued from chat (Notion → 🛠️ Admin page), write each result back to its block, and check
     in (the heartbeat tells the Admin workflow and the nagger that a tab is live, so they leave the save alone).
-    Returns flash messages; non-empty means the state changed and needs saving."""
+    Returns flash messages; non-empty means the state changed and needs saving.
+    early: the look right before a charge (admin_before_charge). It saves what it applied itself, and leaves anything
+    that doesn't fit yet for the normal pass."""
     if not notion_cfg():
         return []
     import admin as ADM
     n, _ids = notion_ctx()
-    page, info = (pf.take("admin") if pf is not None and pf.started("admin") else _admin_read(*notion_cfg()))
-    queued = [c for c in info["commands"] if c.get("state") == "queued"]
+    seen = {} if early else st.session_state.pop("_admin_early", {})
+    if time.time() - seen.get("at", 0) < 60:  # the early look read the page moments ago: one read a login, as before
+        page, info = seen["page"], seen["info"]
+    else:
+        page, info = (pf.take("admin") if pf is not None and pf.started("admin") else _admin_read(*notion_cfg()))
+    handled = seen.get("ids", set())  # their results may still be on the way back to their blocks: not a second time
+    if early:
+        st.session_state["_admin_early"] = {"at": time.time(), "page": page, "info": info, "ids": handled}
+    queued = [c for c in info["commands"] if c.get("state") == "queued" and c["id"] not in handled]
     msgs = []
     if queued:
+        ADM.resolve(n, _ids.get("tasks_db"), state, queued)
         _backup_async(state, f"before admin ({len(queued)} command(s))")
-        res = ADM.apply_batch(state, queued, now(), TZ, "app")
-        for c, r in zip(queued, res):
-            ADM.record(n, c, r)
+        res = ADM.apply_batch(state, queued, now(), TZ, "app", early=early)
+        by_block = {c["block"]: c for c in queued}
+        pairs = [(by_block[r["block"]], r) for r in res]
+        if early and pairs:  # saved first, then the results go back to Notion in the background: the page is waiting
+            handled.update(c["id"] for c, _ in pairs)
+            if any(not r.get("again") for r in res):
+                save_state(state)
+            box, cfg = _beat_errors(), notion_cfg()
+            threading.Thread(target=lambda: box.extend(_admin_record(Notion(cfg[0]), pairs)), daemon=True).start()
+        else:
+            note_sync_errors(_admin_record(n, pairs))
+        for _, r in pairs:
+            if r.get("again"):
+                continue
             if r["state"] == "applied":
                 msgs.append(("success", f"🛠️ From chat: {r['summary']}"))
             elif r["state"] == "rejected":
@@ -1350,8 +1410,7 @@ def admin_inbox(state: dict, pf: SP.Prefetch | None = None) -> list[tuple[str, s
         note_sync_errors([f"admin: {r['summary']}" for r in res if r["state"] == "rejected"])
         if not any(r["state"] == "applied" for r in res):
             msgs = []  # nothing changed: no save (the rejection is on its block in Notion and in the log)
-    import sys as _sys
-    _errs = _sys.__dict__.get("_dod_beat_err") or []
+    _errs = _beat_errors()
     if _errs:  # an earlier background heartbeat failed: into the quiet log, like any Notion hiccup
         note_sync_errors(list(_errs))
         _errs.clear()
@@ -1692,34 +1751,7 @@ def flash(msg: str, kind: str = "success", celebrate: bool = False, sound: str |
 
 def make_task(title, details, deadline: datetime, difficulty=None, consequence="", goal_id=None,
               source="manual", notion=None, category=None, minutes=None) -> dict:
-    if DAY_END and source not in ("notion", "notion-sync") and deadline.hour == 23 and deadline.minute == 59:
-        deadline = deadline + timedelta(hours=DAY_END)  # 🌙 "tonight" means when your day really ends
-    chosen = bool(minutes)
-    minutes = int(minutes or V.minutes_for_size(difficulty))
-    category = category if category in V.CATEGORIES else V.guess_category(title)
-    category, minutes = V.honest(title, category, minutes, chosen=chosen)  # no inflated pit checks
-    d = V.value(category, minutes)
-    difficulty = V.size_label(minutes)
-    t = {
-        "id": uuid.uuid4().hex[:10],
-        "title": title.strip(),
-        "details": details.strip(),
-        "goal_id": goal_id,
-        "deadline": deadline.isoformat(),
-        "created": now().isoformat(),
-        "difficulty": difficulty,
-        "reward": d["reward"],
-        "penalty": d["penalty"],
-        "xp": d["xp"],
-        "consequence": consequence.strip(),
-        "status": "open",
-        "extensions": 0,
-        "rejections": 0,
-        "source": source,
-        "category": category,
-        "minutes": minutes,
-        "focus_min": 0,
-    }
+    t = V.new_task(title, details, deadline, now(), difficulty, consequence, goal_id, source, category, minutes, DAY_END)
     if notion:
         t.update(notion)
     return t
@@ -2643,7 +2675,7 @@ def _when(d: datetime) -> str:
     return f"{day} {d:%I:%M %p}".replace(" 0", " ")
 
 
-OFFSCREEN_MAX_MIN, OFFSCREEN_PER_DAY = 45, 3  # calls, bookings, errands: short tasks, a few a day
+OFFSCREEN_MAX_MIN, OFFSCREEN_PER_DAY = V.OFFSCREEN_MAX_MIN, V.OFFSCREEN_PER_DAY  # calls, bookings, errands: short tasks, a few a day
 PRORATE_MIN, PRORATE_FLOOR = 5, 0.0  # 5+ min on the timer counts as proof, paying exactly its share of the target
 # ⏳ The actual time you type in scales the reward too: under your estimate pays its share (the proof shows it's done,
 # so never under ×0.5); over it pays extra at a quarter rate, capped (an hour-long "15-min" task pays ×1.75, not ×4).
@@ -9874,8 +9906,9 @@ _T_LOADED = time.time()
 if _boot is not None:  # keep the start lights up (as a cover) while the page builds underneath; lifted at the very end
     _boot.markdown(_loader(("Warming up the tyres…", "Building your day…", "Checking Notion…")).replace(
         "class='dod-load'", "class='dod-load cover'", 1), unsafe_allow_html=True)
-if notion_cfg() and needs_settle(state, now()):
+if notion_cfg() and charge_due(state, now()):
     state = fresh_for_settle(state, fresh=st.session_state.pop("_fresh_this_run", False))
+    admin_before_charge(state, _PF)  # 🛠️ what you asked for in chat goes first
 st.session_state.pop("_fresh_this_run", None)
 if st.session_state.pop("_resave", False) or (getattr(_saver(), "dirty", False) and not _saver().pending()):
     st.session_state["_needs_save"] = True  # a save that didn't reach Notion goes again

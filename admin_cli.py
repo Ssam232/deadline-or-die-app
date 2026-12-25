@@ -92,6 +92,7 @@ def main() -> int:
         return 0
     if mode == "dry":
         trial = copy.deepcopy(save)
+        A.resolve(n, ids.get("tasks_db"), trial, cmds)
         res = A.apply_batch(trial, cmds, now, TZ, "dry run")
         emit({"mode": mode, "results": res, "after": {k: trial.get(k) for k in ("coins", "xp", "streak")}})
         return 0
