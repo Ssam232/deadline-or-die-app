@@ -215,7 +215,7 @@ def test_pace_credits_days_off_like_settle():
     s = fresh()
     c = add_spell(s, SAT - timedelta(days=14))
     s["vacations"] = [{"start": "2026-12-21", "end": "2026-12-23", "kind": "holiday"}]  # Mon-Wed off
-    assert CM.week_need(s, c, TUE.date()) == (0, 2, 2, 1)  # 3 - round(3*3/7) = 2 needed; only Sat is left
+    assert CM.week_need(s, c, TUE.date()) == (0, 1, 1, 1)  # 3 - round(3*3/7) = 2, but Sat is the only day it can happen
     assert "today counts" not in CM.pace_line(s, c, TUE.date())
     CM.sync_links(s, TUE, bank, 1.0)
     assert not s["todos"]  # no session to-do on a day off

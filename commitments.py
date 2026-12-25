@@ -278,12 +278,17 @@ def quota_week(save: dict, c: dict, d: date) -> tuple[int, int, date, date]:
 
 
 def quota_pace(save: dict, c: dict, d: date) -> tuple[int, int]:
-    """(visits still needed this week, allowed days left including today)."""
-    done, target, s, e = quota_week(save, c, d)
-    days_left = sum(1 for i in range((e - d).days + 1) if not c.get("days") or (d + timedelta(days=i)).weekday() in c["days"])
-    if (rec(save, c["id"], d) or {}).get("status") == "visit":
-        days_left -= 1
-    return max(0, target - done), max(0, days_left)
+    """(visits still needed this week, allowed days left including today), days off taken out: what settle() will ask."""
+    return week_need(save, c, d)[2:]
+
+
+def quota_owed(save: dict, c: dict, s: date) -> int:
+    """Visits the week starting s asks for: fewer with 🏖️/⏸️ days off, and never more than the allowed days it had."""
+    target, week = int(c.get("per_week") or 1), [s + timedelta(days=i) for i in range(7)]
+    on = [x for x in week if not _away(save, x) and not paused(c, x)]
+    if len(on) < 7:
+        target -= round(target * (7 - len(on)) / 7)
+    return max(0, min(target, sum(1 for x in on if not c.get("days") or x.weekday() in c["days"])))
 
 
 def _away(save: dict, d) -> bool:
@@ -334,11 +339,8 @@ def settle(save: dict, now: datetime, bank, lf: float) -> list[str]:
                     break
                 if last < end and end > made:
                     done, target, _, _ = quota_week(save, c, s)
-                    miss = max(0, target - done)
+                    miss = max(0, quota_owed(save, c, s) - done)
                     first_week = counts_from(c) > s  # 🌱 the week it was added in doesn't count
-                    away = sum(1 for i in range(7) if _away(save, s + timedelta(days=i))
-                               or paused(c, s + timedelta(days=i)))  # 🏖️/⏸️ fewer days, fewer visits
-                    miss = max(0, target - done - round(target * away / 7)) if away else miss
                     if miss and not first_week:
                         cost = round(STAKES[c["stakes"]]["flake"] * lf * 0.5 * miss)
                         c["streak"] = 0
@@ -522,10 +524,8 @@ def sync_links(save: dict, now: datetime, bank, lf: float, today: date | None = 
 def week_need(save: dict, c: dict, d: date) -> tuple[int, int, int, int]:
     """(done, target after 🏖️/⏸️ days off, still needed, allowed days left incl. today that aren't days off), matching
     how settle() judges the week."""
-    done, target, s, e = quota_week(save, c, d)
-    off = sum(1 for i in range(7) if _away(save, s + timedelta(days=i)) or paused(c, s + timedelta(days=i)))
-    eff = max(0, target - round(target * off / 7)) if off else target
-    left = 0
+    done, _, s, e = quota_week(save, c, d)
+    eff, left = quota_owed(save, c, s), 0
     for i in range((e - d).days + 1):
         x = d + timedelta(days=i)
         if (not c.get("days") or x.weekday() in c["days"]) and not _away(save, x) and not paused(c, x):
