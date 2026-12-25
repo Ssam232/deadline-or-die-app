@@ -8,20 +8,30 @@ How a change travels
        • the app, on your next tap (it looks at the queue on load and every few minutes), or
        • the Admin workflow / the nagger, but only when the app has been quiet for COLD_MIN minutes, so an open tab
          can't save an older copy over the change.
+     The app also looks at the queue right before it charges you for anything (a flake, a missed deadline, a zero
+     day), so a change you asked for in time is never beaten by the penalty it was meant to prevent.
   3. The block is rewritten with the result (applied / rejected, what changed, old values) = the audit log.
      Before a batch is applied outside the app, a backup of the save goes to 🗄️ Backups (auto).
+
+A finish or a check-in counts from when you asked for it (when Notion says the block was written), not from when the
+app got round to it: asked at 9 PM, applied after midnight, it's still that evening's.
 
 No Streamlit imports: shared by app.py, nag.py and admin_cli.py.
 """
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
+import re
 import uuid
 from datetime import date, datetime, timedelta
 
-from notion_store import Notion, NotionError, clean_id, plain, rt
+import requests
+
+import valuation as V
+from notion_store import Notion, NotionError, clean_id, due_to_dt, plain, pull_rows, rt
 
 ADMIN_PAGE_TITLE = "🛠️ Deadline or Die — Admin"
 HEARTBEAT_MARK = "APP HEARTBEAT"
@@ -33,11 +43,16 @@ KEEP_LOG = 60          # applied/rejected command blocks kept on the page as the
 REDEEM_WINDOW_H = 72   # same as the app
 DONE_KEEP = 200        # ids of applied commands remembered in the save (so nothing applies twice)
 
-COMMANDS = ("complete", "redeem", "cancel", "move", "rename", "coins", "xp", "streak", "holiday", "holiday_off",
+COMMANDS = ("task_add", "complete", "redeem", "cancel", "move", "rename", "coins", "xp", "streak", "holiday", "holiday_off",
             "todo_add", "todo_done", "set", "get", "note",
             "commit_add", "commit_edit", "commit_pause", "commit_resume", "commit_remove", "commit_list",
             "commit_checkin")
 READ_ONLY = ("get", "note", "commit_list")
+SETTLES = ("task_add", "complete", "redeem", "cancel", "move", "holiday", "commit_checkin", "commit_pause",
+           "commit_edit", "commit_remove")  # what a penalty can hinge on: these don't wait behind a held-up command
+PHOTO_MAX = 20_000_000
+PHOTO_TYPES = ("image", "file", "pdf")
+MIN_NOTE = 15          # a proof note is a real sentence, like in the app
 
 
 class Rejected(ValueError):
@@ -56,6 +71,14 @@ def parse_due(s: str, tz) -> datetime:
     if len(s) == 10:
         return datetime.fromisoformat(s + "T23:59:00").replace(tzinfo=tz)
     return parse_dt(s.replace(" ", "T", 1), tz).astimezone(tz)
+
+
+def asked_at(cmd: dict, now: datetime, tz) -> datetime:
+    """When you asked for this: the time Notion stamped on the command's block (never a time typed into it)."""
+    try:
+        return min(now, parse_dt(cmd["_created"], tz).astimezone(now.tzinfo))
+    except (KeyError, TypeError, ValueError):
+        return now
 
 
 def level_of(xp: int) -> int:  # same curve as the app
@@ -102,6 +125,163 @@ def find_task(save: dict, ref: str, statuses: tuple | None = None) -> dict:
         raise Rejected(f"no task{want} matches {ref!r}")
     raise Rejected(f"{len(hit)} tasks{want} match {ref!r}: " +
                    "; ".join(f"{t['id']} {t['title'][:40]} ({t['status']}, due {t['deadline'][:16]})" for t in hit[:6]))
+
+
+def _import_row(save: dict, row: dict, asked: datetime, tz) -> dict:
+    """A row written in the Notion Tasks table joins the game, exactly as the app's own sync would bring it in."""
+    due = due_to_dt(row["due"], tz)
+    if due <= asked:
+        raise Rejected(f"the Notion row {row['title']!r} was already past due ({due:%a %b %d %H:%M}) when this was asked")
+    made = parse_dt(row["created"], tz).astimezone(tz) if row.get("created") else asked
+    t = V.new_task(row["title"], "", due, made, row.get("size"), row.get("consequence") or "", None, "notion-sync",
+                   row.get("category"), row.get("minutes"))
+    t["sync_page"] = row["page_id"]
+    save.setdefault("tasks", []).append(t)
+    return t
+
+
+def _open_task(save: dict, cmd: dict, asked: datetime, tz) -> dict:
+    """The open task a command names; if it's still only a row in Notion (see resolve), it joins the game first."""
+    try:
+        return find_task(save, cmd.get("task"), ("open",))
+    except Rejected:
+        if not cmd.get("_row"):
+            raise
+        return _import_row(save, cmd["_row"], asked, tz)
+
+
+def _fingerprint(save: dict, cmd: dict) -> str | None:
+    """sha256 of the proof picture (from Notion, or given by chat for a file you sent there); each counts only once."""
+    if cmd.get("photo"):
+        if cmd.get("_photo_error"):
+            raise Rejected(f"the photo couldn't be used: {cmd['_photo_error']}")
+        h = (cmd.get("_photo") or {}).get("sha256")
+        if not h:
+            raise Rejected("the photo wasn't read from Notion")
+    elif cmd.get("photo_sha256"):
+        h = str(cmd["photo_sha256"]).strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", h):
+            raise Rejected("photo_sha256 must be the 64-character sha256 of the file you sent in chat")
+    else:
+        return None
+    if h in save.get("proof_hashes", []):
+        raise Rejected("that exact file was already used as proof for another task")
+    return h
+
+
+def _proof_kind(save: dict, note: str, link: str, photo: bool, minutes: int, timed: float, at: datetime, tz) -> str:
+    """The app's own proof rules (its proof form), for work that's logged after the fact from chat."""
+    if len(note) < MIN_NOTE:
+        raise Rejected("the proof note must be a real sentence about what was done")
+    if photo:
+        return "photo"
+    if timed >= max(5, round(0.8 * minutes)):
+        return "timer"
+    if minutes >= V.FILE_REQUIRED_FROM:
+        raise Rejected(f"{V.FILE_REQUIRED_FROM}+ min needs a picture or file as proof (photo or photo_sha256)")
+    if link and not (save.get("settings") or {}).get("strict_proof", True):
+        return "link"
+    if minutes > V.OFFSCREEN_MAX_MIN:
+        raise Rejected(f"over {V.OFFSCREEN_MAX_MIN} min needs a picture or file as proof (photo or photo_sha256)")
+    used = sum(1 for x in save.get("tasks", []) if x.get("proof_kind") == "offscreen" and x.get("completed_at")
+               and parse_dt(x["completed_at"], tz).astimezone(tz).date() == at.date())
+    if used >= V.OFFSCREEN_PER_DAY:
+        raise Rejected(f"that's {V.OFFSCREEN_PER_DAY} finishes without a picture that day already (photo or photo_sha256)")
+    return "offscreen"
+
+
+def _pay_rate(save: dict, t: dict, at: datetime, tz) -> tuple[float, list[str]]:
+    """The app's anti-farming cuts (logged within 10 min of being added, over 10 h claimed that day). Never above 1:
+    chat pays no early, streak, timer or token extras."""
+    paid = sum(x.get("minutes") or 60 for x in save.get("tasks", []) if x.get("status") == "done"
+               and (x.get("completed_at") or "")[:10] == at.date().isoformat())
+    mult, why = V.payout(int(t.get("reward", 0)), t, parse_dt(t["created"], tz), at, paid, t.get("focus_min") or 0)
+    return min(1.0, mult), [w for w in why if w.startswith("−")]
+
+
+def _finish(save: dict, t: dict, cmd: dict, note: str, now: datetime, at: datetime, tz) -> str:
+    """Finish an open task from chat, as of `at`. Returns the summary. Your own tasks pay their listed reward, on
+    chat's word that there was proof. A task chat added itself pays what the app would after its own cuts, whatever
+    reward the command asks for; added and finished within minutes, it also needs the proof the app's form would."""
+    link = str(cmd.get("link") or "").strip()
+    if link and not re.match(r"https?://", link):
+        raise Rejected("link must be a web address")
+    sha = _fingerprint(save, cmd)
+    kind, why = "admin", []
+    reward, xp_gain = int(t.get("reward", 0)), int(t.get("xp", 0))
+    from_chat = t.get("source") == "chat"
+    if from_chat:
+        if (at - parse_dt(t["created"], tz)).total_seconds() < V.INSTANT_WINDOW_MIN * 60:
+            kind = _proof_kind(save, note, link, bool(sha), int(t.get("minutes") or 30), float(t.get("focus_min") or 0),
+                               at, tz)
+        rate, why = _pay_rate(save, t, at, tz)
+        reward, xp_gain = round(reward * rate), max(1, round(xp_gain * rate))
+    for key, listed in (("reward", reward), ("xp", xp_gain)):
+        if cmd.get(key) is not None:
+            v = min(int(cmd[key]), listed) if from_chat else int(cmd[key])
+            reward, xp_gain = (v, xp_gain) if key == "reward" else (reward, v)
+    photo = cmd.get("_photo") or {}
+    t.update(completed_at=at.isoformat(), proof_note=f"{note} (logged from chat)", proof_link=link or photo.get("url") or "",
+             proof_file=None, verdict={"approved": True, "comment": "Logged from chat by Claude"}, proof_kind=kind)
+    if sha:
+        t["proof_sha256"] = sha
+        save.setdefault("proof_hashes", []).append(sha)
+    if at > parse_dt(t["deadline"], tz):
+        t.update(credit_day=parse_dt(t["deadline"], tz).date().isoformat(), clutch=True)
+    t.pop("clutch_until", None)
+    _ledger(save, reward, f"🏁 Done: {t['title']} (🛠️ from chat)", now)
+    save["xp"] = int(save.get("xp", 0)) + xp_gain
+    save["streak"] = int(save.get("streak", 0)) + 1
+    save["best_streak"] = max(int(save.get("best_streak", 0)), save["streak"])
+    t["status"], t["earned"] = "done", reward
+    save["last_done_date"] = max(save.get("last_done_date") or "", at.date().isoformat())
+    save["rust_days"] = 0
+    return (f"done: {t['title']} · +{reward} coins, +{xp_gain} XP, streak {save['streak']} ("
+            + ("; ".join(why) + "; " if why else "listed reward; ") + "no pit crate)"
+            + (f" · proof: {photo.get('name') or 'photo'}" if sha else ""))
+
+
+def _task_add(save: dict, cmd: dict, note: str, now: datetime, at: datetime, tz) -> tuple[dict, str]:
+    title = str(cmd.get("title") or "").strip()[:200]
+    if not title:
+        raise Rejected("task_add needs a title")
+    done = cmd.get("done", False)
+    if not isinstance(done, bool):
+        raise Rejected("done must be true or false")
+    same = [t for t in save.get("tasks", []) if t.get("title", "").strip().lower() == title.lower()]
+    dup = next((t for t in same if t.get("status") == "open"), None)
+    if dup:
+        raise Rejected(f"{title!r} is already an open task ({dup['id']}): use complete or move on it")
+    import daily
+    if done and not cmd.get("force") and any(t.get("status") == "done" and t.get("completed_at") and daily.gday(
+            save, parse_dt(t["completed_at"], tz).astimezone(tz)) == daily.gday(save, at) for t in same):
+        raise Rejected(f"{title!r} was already finished that day (send force: true if it really happened twice)")
+    if cmd.get("minutes") is not None or done:
+        if cmd.get("minutes") is None:
+            raise Rejected("a finished task needs minutes (how long it honestly took)")
+        minutes = _int(cmd, "minutes", 5, V.DAILY_PAID_MINUTES)
+    else:
+        minutes = None
+    cat = str(cmd.get("category") or "").strip().lower()
+    if cat and cat not in V.CATEGORIES:
+        raise Rejected(f"category must be one of: {', '.join(V.CATEGORIES)}")
+    if done:  # always the day you asked: a due date here could credit the finish to some earlier day
+        due = daily.day_close(save, daily.gday(save, at), tz)
+    elif cmd.get("due"):
+        due = parse_due(cmd["due"], tz)
+    else:
+        raise Rejected("task_add needs a due (2026-12-20, or 2026-12-20 17:00), or done: true")
+    if not done and due <= now + timedelta(minutes=5):
+        raise Rejected(f"due {due:%a %b %d %H:%M} is not in the future")
+    t = V.new_task(title, str(cmd.get("details") or "")[:1000], due, at, None, str(cmd.get("consequence") or "")[:200],
+                   _goal_id(save, cmd["goal"]) if cmd.get("goal") else None, "chat", cat or None, minutes,
+                   0 if done else daily.day_end(save))
+    save.setdefault("tasks", []).append(t)
+    if done:
+        return t, "added and " + _finish(save, t, cmd, note, now, at, tz)
+    when = parse_dt(t["deadline"], tz)
+    return t, (f"task added: {title} · due {when:%a %b %d %I:%M %p} · {t['minutes']} min · +{t['reward']}/−{t['penalty']}"
+               f" · id {t['id']}")
 
 
 def _path_get(save: dict, path: str):
@@ -280,12 +460,12 @@ def _commit_view(save: dict, c: dict, today: date) -> dict:
 # ─────────────── the commands ───────────────
 def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
     """Apply one command to `save` in place. Returns {"ok", "summary", "changed": [...], "old": {...}}.
-    Raises Rejected (with a reason) if it can't be applied; the save is then untouched."""
+    Raises Rejected (with a reason) if it can't be applied; apply_batch then puts the save back as it was."""
     op = str(cmd.get("op") or "").strip().lower()
     if op not in COMMANDS:
         raise Rejected(f"unknown op {op!r} (known: {', '.join(COMMANDS)})")
     note = str(cmd.get("note") or "").strip()[:300]
-    tag = "🛠️ from chat" + (f": {note}" if note else "")
+    at = asked_at(cmd, now, tz)
     out = {"op": op, "changed": [], "old": {}}
 
     if op == "get":
@@ -363,7 +543,7 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
         if not note:
             raise Rejected("commit_checkin needs a note (what happened, e.g. 'forgot to tick it')")
         try:
-            d = date.fromisoformat(str(cmd.get("date") or now.date().isoformat()))
+            d = date.fromisoformat(str(cmd.get("date") or at.date().isoformat()))
         except ValueError:
             raise Rejected("date must be YYYY-MM-DD") from None
         if d > now.date() or (now.date() - d).days > 7:
@@ -382,7 +562,7 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
                 raise Rejected(f"{c['name']} only counts on {', '.join(CM.WD[i] for i in c['days'])}")
             if r.get("status"):
                 save["attendance"].pop(CM._key(c["id"], d), None)
-            msg = CM._count_visit(save, c, d, now, "chat", bank, lf, "admin")
+            msg = CM._count_visit(save, c, d, at, "chat", bank, lf, "admin")
             done, target, _, _ = CM.quota_week(save, c, d)
             out["summary"] = f"{c['name']} visit logged for {d:%a %b} {d.day} ({done}/{target} that week) · " \
                              f"+{CM.rec(save, c['id'], d)['paid']} coins" if msg else f"{c['name']}: nothing to log"
@@ -392,7 +572,7 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
                 raise Rejected(f"{c['name']} wasn't on {d}")
             status_ = "late" if cmd.get("late") else "attended"
             pay = round(CM.STAKES[c["stakes"]]["pay"] * lf * (1 if status_ == "attended" else 0.5))
-            CM._set(save, c["id"], d, status=status_, at=now.isoformat(), how="chat", dist=None, paid=pay)
+            CM._set(save, c["id"], d, status=status_, at=at.isoformat(), how="chat", dist=None, paid=pay)
             CM._streak_after(c, status_, now)
             bank(save, pay, f"📍 {c['name']}" + (" (late)" if status_ == "late" else ""))
             out["summary"] = f"{c['name']} {status_} logged for {d:%a %b} {d.day} · +{pay} coins · streak {c['streak']}"
@@ -427,29 +607,19 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
                           "(commit_edit with active: true brings it back)")
         return out
 
+    if op == "task_add":
+        out["old"] = {k: save.get(k) for k in ("coins", "xp", "streak")}
+        t, out["summary"] = _task_add(save, cmd, note, now, at, tz)
+        out["changed"] = [t["id"]]
+        return out
+
     if op == "complete":
-        t = find_task(save, cmd.get("task"), ("open",))
         if not note:
             raise Rejected("complete needs a note saying what the proof is")
-        reward = int(cmd["reward"]) if cmd.get("reward") is not None else int(t.get("reward", 0))
-        xp_gain = int(cmd["xp"]) if cmd.get("xp") is not None else int(t.get("xp", 0))
+        t = _open_task(save, cmd, at, tz)
         out["old"] = {"status": t["status"], "coins": save.get("coins"), "xp": save.get("xp"), "streak": save.get("streak")}
-        t.update(completed_at=now.isoformat(), proof_note=f"{note} (logged from chat)", proof_link=cmd.get("link") or "",
-                 proof_file=None, verdict={"approved": True, "comment": "Logged from chat by Claude"},
-                 proof_kind="admin")
-        if now > parse_dt(t["deadline"], tz):
-            t.update(credit_day=parse_dt(t["deadline"], tz).date().isoformat(), clutch=True)
-        t.pop("clutch_until", None)
-        _ledger(save, reward, f"🏁 Done: {t['title']} (🛠️ from chat)", now)
-        save["xp"] = int(save.get("xp", 0)) + xp_gain
-        save["streak"] = int(save.get("streak", 0)) + 1
-        save["best_streak"] = max(int(save.get("best_streak", 0)), save["streak"])
-        t["status"], t["earned"] = "done", reward
-        save["last_done_date"] = now.date().isoformat()
-        save["rust_days"] = 0
+        out["summary"] = _finish(save, t, cmd, note, now, at, tz)
         out["changed"] = [t["id"]]
-        out["summary"] = (f"done: {t['title']} · +{reward} coins, +{xp_gain} XP, streak {save['streak']} "
-                          f"(listed reward; no pit crate)")
         return out
 
     if op == "redeem":
@@ -457,12 +627,12 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
         if not note:
             raise Rejected("redeem needs a note saying what the proof is")
         if t.get("failed_at") and not cmd.get("force"):
-            left = parse_dt(t["failed_at"], tz) + timedelta(hours=REDEEM_WINDOW_H) - now
+            left = parse_dt(t["failed_at"], tz) + timedelta(hours=REDEEM_WINDOW_H) - at
             if left.total_seconds() < 0:
                 raise Rejected(f"the {REDEEM_WINDOW_H} h redeem window closed {-left} ago (send force: true to override)")
         refund = int(t.get("penalty", 0)) // 2
         out["old"] = {"status": t["status"], "coins": save.get("coins"), "xp": save.get("xp")}
-        t.update(completed_at=now.isoformat(), proof_note=f"{note} (logged from chat)", proof_kind="admin",
+        t.update(completed_at=at.isoformat(), proof_note=f"{note} (logged from chat)", proof_kind="admin",
                  verdict={"approved": True, "comment": "Logged from chat by Claude"})
         _ledger(save, refund, f"🩹 Redeemed: {t['title']} (🛠️ from chat)", now)
         save["xp"] = int(save.get("xp", 0)) + int(t.get("xp", 0)) // 2
@@ -477,7 +647,7 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
         return out
 
     if op == "cancel":
-        t = find_task(save, cmd.get("task"), ("open",))
+        t = _open_task(save, cmd, at, tz)
         out["old"] = {"status": t["status"]}
         t.update(status="cancelled", cancelled_at=now.isoformat(), cancel_reason=f"🛠️ from chat: {note}".strip(": "))
         t.pop("mission_day", None)
@@ -490,7 +660,7 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
         return out
 
     if op == "move":
-        t = find_task(save, cmd.get("task"), ("open",))
+        t = _open_task(save, cmd, at, tz)
         new = parse_due(cmd.get("due"), tz)
         if new <= now + timedelta(minutes=5):
             raise Rejected(f"new due {new:%a %b %d %H:%M} is not in the future")
@@ -633,34 +803,143 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
     raise Rejected(f"{op} not handled")
 
 
-def apply_batch(save: dict, cmds: list[dict], now: datetime, tz, by: str) -> list[dict]:
+def apply_batch(save: dict, cmds: list[dict], now: datetime, tz, by: str, early: bool = False) -> list[dict]:
     """Apply queued commands in order. Each one is all-or-nothing (a rejected command leaves the save as it was).
-    Returns one result per command; skips ids the save says were already applied."""
-    results = []
+    Returns one result per command it dealt with; skips ids the save says were already applied. A command whose photo
+    Notion couldn't hand over just now stays queued (no result).
+
+    early: the app's look at the queue right before it charges anything. Your Notion rows aren't synced yet at that
+    point, so a command that doesn't fit is left queued for the normal pass instead of being rejected; from then on
+    only commands a penalty can hinge on (SETTLES) go ahead of it, the rest keep their place behind it."""
+    results, held_up = [], False
     for c in cmds:
         cid = c.get("id") or uuid.uuid4().hex[:10]
         if cid in save.setdefault("admin_done", []):
-            results.append({"id": cid, "state": "applied", "summary": "already applied earlier", "by": by,
-                            "at": now.isoformat()})
+            before = next((x.get("summary") for x in reversed(save.get("admin_log", [])) if x.get("id") == cid
+                           and x.get("state") == "applied"), None)
+            results.append({"id": cid, "state": "applied", "summary": before or "already applied earlier", "by": by,
+                            "at": now.isoformat(), "block": c.get("block"), "again": True})
+            continue
+        op = str(c.get("op") or "").strip().lower()
+        if c.get("_wait") or early and (op in READ_ONLY or held_up and op not in SETTLES):
+            held_up = held_up or op not in READ_ONLY
             continue
         snap = copy.deepcopy(save)
         try:
             r = apply_one(save, c, now, tz)
             state_ = "read" if r["op"] in READ_ONLY else "applied"
             results.append({"id": cid, "state": state_, "summary": r["summary"], "old": r.get("old") or {},
-                            "changed": r.get("changed") or [], "by": by, "at": now.isoformat()})
+                            "changed": r.get("changed") or [], "by": by, "at": now.isoformat(), "block": c.get("block")})
             if state_ == "applied":
                 save["admin_done"].append(cid)
                 del save["admin_done"][:-DONE_KEEP]
-        except (Rejected, KeyError, ValueError, TypeError, IndexError) as e:
+        except (Rejected, KeyError, ValueError, TypeError, IndexError, AttributeError) as e:
             save.clear()
             save.update(snap)
+            if early:
+                held_up = True
+                continue
             results.append({"id": cid, "state": "rejected", "summary": f"{type(e).__name__}: {e}"[:600], "by": by,
-                            "at": now.isoformat()})
+                            "at": now.isoformat(), "block": c.get("block")})
     log = save.setdefault("admin_log", [])
-    log.extend({k: r[k] for k in ("id", "state", "summary", "by", "at")} for r in results)
+    log.extend({k: r[k] for k in ("id", "state", "summary", "by", "at")} for r in results if not r.get("again"))
     del log[:-50]
     return results
+
+
+# ─────────────── what a command points at in Notion ───────────────
+class _Later(Exception):
+    """Notion (or its file store) didn't answer: try this command again on the next pass."""
+
+
+def _ask(n: Notion, path: str) -> dict:
+    try:
+        return n.req("GET", path)
+    except NotionError as e:
+        if re.match(r"Notion 4\d\d", str(e)):
+            raise Rejected("Notion can't open that link (is it inside the Deadline or Die page?)") from None
+        raise _Later(str(e)) from None
+
+
+def fetch_photo(n: Notion, ref: str) -> dict:
+    """The picture (or PDF) a Notion link points at: {"sha256", "name", "url"}. `ref` is a link or id of the picture
+    itself, or of a page holding it, like the task's own row; on a page the newest one counts."""
+    ref = str(ref or "").strip()
+    frag = clean_id(ref.split("#", 1)[1]) if "#" in ref else ""
+    rid = frag if re.fullmatch(r"[0-9a-fA-F]{32}", frag) else clean_id(ref)
+    if not re.fullmatch(r"[0-9a-fA-F]{32}", rid):
+        raise Rejected("photo must be a Notion link: the picture, or the page it's on")
+    b = _ask(n, f"/blocks/{rid}")
+    found = [b] if b.get("type") in PHOTO_TYPES else []
+    if not found:
+        try:
+            kids = n.children(rid)
+        except NotionError as e:
+            raise _Later(str(e)) from None
+        found = sorted((k for k in kids if k.get("type") in PHOTO_TYPES), key=lambda k: k.get("created_time") or "")
+    f, name = None, ""
+    if found:
+        f = found[-1][found[-1]["type"]]
+        name = f.get("name") or ""
+    elif b.get("type") == "child_page":
+        props = _ask(n, f"/pages/{rid}").get("properties", {})
+        f = ((props.get("Proof file") or {}).get("files") or [None])[-1]
+        name = (f or {}).get("name") or ""
+    if not f:
+        raise Rejected("there's no picture or file there")
+    url = (f.get("file") or {}).get("url") if f.get("type") == "file" else None
+    if not str(url or "").startswith("https://"):
+        raise Rejected("the picture has to be uploaded into Notion, not linked from another site")
+    try:
+        r = n.s.get(url, timeout=60)
+    except requests.RequestException as e:
+        raise _Later(type(e).__name__) from None
+    if r.status_code >= 500:
+        raise _Later(f"file {r.status_code}")
+    if r.status_code >= 400:
+        raise Rejected(f"Notion's file link didn't open ({r.status_code})")
+    if not r.content or len(r.content) > PHOTO_MAX:
+        raise Rejected("the file is empty or over 20 MB")
+    return {"sha256": hashlib.sha256(r.content).hexdigest(), "name": name[:60], "url": f"https://www.notion.so/{rid}"}
+
+
+def resolve(n: Notion, tasks_db: str | None, save: dict, cmds: list[dict]) -> None:
+    """Read what queued commands point at in Notion, before any of them is applied: a proof picture ("photo"), or a
+    task that's still only a row in the Tasks table because the app hasn't been opened since it was written there.
+    Notes what it found on the command itself (keys starting with _, never written back)."""
+    rows = None
+    for c in cmds:
+        for k in ("_photo", "_photo_error", "_row", "_wait"):  # from an earlier look: ask again
+            c.pop(k, None)
+        if c.get("id") in save.get("admin_done", []):
+            continue
+        op = str(c.get("op") or "").strip().lower()
+        if c.get("photo") and op in ("task_add", "complete"):
+            try:
+                c["_photo"] = fetch_photo(n, c["photo"])
+            except Rejected as e:
+                c["_photo_error"] = str(e)
+            except _Later:
+                c["_wait"] = True
+        ref = str(c.get("task") or "").strip().lower()
+        if op not in ("complete", "cancel", "move") or not ref or not tasks_db:
+            continue
+        if any(t.get("status") == "open" and (t.get("id") == ref or ref in t.get("title", "").lower())
+               for t in save.get("tasks", [])):
+            continue
+        if rows is None:
+            try:
+                mine = {str(t.get("sync_page") or "").replace("-", "") for t in save.get("tasks", [])}
+                rows = [r for r in pull_rows(n, tasks_db) if r["title"] and r["due"] and not r["app_id"]
+                        and r["status"] in (None, "", "Open") and r["page_id"].replace("-", "") not in mine]
+            except NotionError:
+                c["_wait"] = True
+                continue
+        page = clean_id(ref)
+        hit = [r for r in rows if r["page_id"].replace("-", "") == page] \
+            or [r for r in rows if r["title"].lower() == ref] or [r for r in rows if ref in r["title"].lower()]
+        if len(hit) == 1:
+            c["_row"] = hit[0]
 
 
 # ─────────────── a status read for chat ───────────────
@@ -763,6 +1042,8 @@ def read_page(n: Notion, page_id: str) -> dict:
             if isinstance(c, dict):
                 c["block"] = b["id"]
                 c.setdefault("state", "queued")
+                c["id"] = c.get("id") or b["id"].replace("-", "")  # typed in by hand: still never applied twice
+                c["_created"] = b.get("created_time")
                 out["commands"].append(c)
     return out
 
@@ -784,7 +1065,7 @@ def _chunks(txt: str, cap_chars: int) -> list[dict]:
 
 
 def _code(obj: dict) -> dict:
-    txt = json.dumps({k: v for k, v in obj.items() if k != "block"}, ensure_ascii=False, default=str)
+    txt = json.dumps({k: v for k, v in obj.items() if k != "block" and not k.startswith("_")}, ensure_ascii=False, default=str)
     return {"rich_text": _chunks(txt, 18000), "language": "json"}
 
 
@@ -804,7 +1085,7 @@ def enqueue(n: Notion, page_id: str, cmds: list[dict], by: str, now: datetime) -
 def record(n: Notion, cmd: dict, result: dict) -> None:
     """Rewrite a queued command's block with its outcome."""
     merged = {k: v for k, v in cmd.items() if k != "block"}
-    merged.update({k: v for k, v in result.items() if k != "id"})
+    merged.update({k: v for k, v in result.items() if k not in ("id", "again")})
     n.req("PATCH", f"/blocks/{cmd['block']}", json={"code": _code(merged)})
 
 
@@ -878,28 +1159,36 @@ def process_outside(n: Notion, parent: str, ids: dict, save: dict, now: datetime
     except Exception as e:  # noqa: BLE001 — no backup, no write
         rep["error"] = f"backup failed, nothing applied: {e}"
         return rep
+    resolve(n, ids.get("tasks_db"), save, queued)
     results = apply_batch(save, queued, now, tz, by)
     if any(r["state"] == "applied" for r in results):
         save["rev"] = int(save.get("rev", 0)) + REV_JUMP
         save["saved_at"] = now.isoformat()
-        save_json(n, ids["save_page"], save, budget=30)
         goals = {g["id"]: g.get("title", "") for g in save.get("goals", [])}
-        for r in results:
-            for tid in r.get("changed", []):
-                t = next((x for x in save.get("tasks", []) if x.get("id") == tid), None)
-                if t:
-                    try:
-                        upsert_task(n, ids["tasks_db"], t, goals.get(t.get("goal_id"), ""))
-                    except Exception as e:  # noqa: BLE001 — the app re-pushes rows on its next save anyway
-                        r["summary"] += f" (Notion row not updated: {e})"[:120]
+        touched = [(r, t) for r in results for tid in r.get("changed", [])
+                   for t in save.get("tasks", []) if t.get("id") == tid]
+
+        def push_rows(pairs: list) -> None:
+            for r, t in pairs:
+                try:
+                    upsert_task(n, ids["tasks_db"], t, goals.get(t.get("goal_id"), ""))
+                except Exception as e:  # noqa: BLE001 — the app re-pushes rows on its next save anyway
+                    r["summary"] += f" (Notion row not updated: {e})"[:120]
+        had_row = [x for x in touched if x[1].get("sync_page")]
+        push_rows([x for x in touched if not x[1].get("sync_page")])  # a new task gets its row before the save is
+        save_json(n, ids["save_page"], save, budget=30)               # written, so the app never adds a second one
+        push_rows(had_row)
         if ids.get("dashboard"):
             try:
                 update_dashboard(n, ids["dashboard"], save, tz, save.get("settings", {}).get("app_url"))
             except NotionError:
                 pass
-    for c, r in zip(queued, results):
-        record(n, c, r)
+    by_block = {c["block"]: c for c in queued}
+    for r in results:
+        record(n, by_block[r["block"]], r)
     rep["applied"] = results
+    if len(results) < len(queued):
+        rep["left_queued"] = len(queued) - len(results)
     rep["rev"] = save.get("rev")
     prune(n, read_page(n, page))
     return rep

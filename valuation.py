@@ -8,6 +8,8 @@ Anti-inflation rules live in payout() so the app can't be farmed.
 from __future__ import annotations
 
 import re
+import uuid
+from datetime import datetime, timedelta
 
 RATE = 0.75  # coins per honest minute at weight 1.0
 
@@ -53,6 +55,8 @@ DAILY_PAID_MINUTES = 600     # beyond 10 claimed hours a day, tasks pay 25%
 INSTANT_WINDOW_MIN = 10      # finished within 10 min of creating it → 25% (log it before you do it)
 FILE_REQUIRED_FROM = 90      # tasks of 90+ min need an actual file, not just a link
 TIMER_BONUS = 0.15           # +15% when the focus timer logged ≥ half the estimate
+OFFSCREEN_MAX_MIN = 45       # calls, bookings, errands: short tasks may be proven by a detail instead of a file…
+OFFSCREEN_PER_DAY = 3        # …a few a day (the app's proof form and the chat commands share this allowance)
 
 
 def guess_category(title: str) -> str:
@@ -96,6 +100,40 @@ def value(category: str, minutes: int) -> dict:
     w = CATEGORIES.get(category, CATEGORIES["admin"])["weight"]
     reward = max(3, round(minutes * RATE * w))
     return {"reward": reward, "penalty": max(5, round(reward * 0.75)), "xp": max(2, round(minutes / 2 * w))}
+
+
+def new_task(title: str, details: str, deadline: datetime, created: datetime, difficulty: str | None = None,
+             consequence: str = "", goal_id: str | None = None, source: str = "manual", category: str | None = None,
+             minutes: int | None = None, day_end: int = 0) -> dict:
+    """A task as the save holds it, valued by the rules above. The app's own forms, the Notion sync and the chat
+    commands (admin.py) all build tasks here, so none of them can price one differently."""
+    if day_end and source not in ("notion", "notion-sync") and deadline.hour == 23 and deadline.minute == 59:
+        deadline = deadline + timedelta(hours=day_end)  # 🌙 "tonight" means when your day really ends
+    chosen = bool(minutes)
+    minutes = int(minutes or minutes_for_size(difficulty))
+    category = category if category in CATEGORIES else guess_category(title)
+    category, minutes = honest(title, category, minutes, chosen=chosen)  # no inflated pit checks
+    d = value(category, minutes)
+    return {
+        "id": uuid.uuid4().hex[:10],
+        "title": title.strip(),
+        "details": details.strip(),
+        "goal_id": goal_id,
+        "deadline": deadline.isoformat(),
+        "created": created.isoformat(),
+        "difficulty": size_label(minutes),
+        "reward": d["reward"],
+        "penalty": d["penalty"],
+        "xp": d["xp"],
+        "consequence": consequence.strip(),
+        "status": "open",
+        "extensions": 0,
+        "rejections": 0,
+        "source": source,
+        "category": category,
+        "minutes": minutes,
+        "focus_min": 0,
+    }
 
 
 def payout(base: int, t: dict, created, completed, paid_minutes_today: int, timed_minutes: float) -> tuple[float, list[str]]:

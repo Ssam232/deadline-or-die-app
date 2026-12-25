@@ -450,6 +450,13 @@ def status(save: dict, now: datetime) -> dict:
     }
 
 
+def qualify_charge_due(save: dict, now: datetime) -> bool:
+    """Would settle() charge for a missed qualifying right now? (Read only.)"""
+    today = gday(save, now)
+    return (not is_rest(save, today) and not qualify_optional(today, save) and not qualified(save, today)
+            and not peek_day(save, today).get("q_missed") and now >= qualify_deadline(save, today, now.tzinfo))
+
+
 def settle(save: dict, now: datetime, bank, make_safety_car) -> list[str]:
     """Apply zero-day and missed-qualifying consequences. Idempotent: safe to call on every load.
 
@@ -509,8 +516,7 @@ def settle(save: dict, now: datetime, bank, make_safety_car) -> list[str]:
                     "one small mission today.")
 
     e = day(save, today)
-    if (not is_rest(save, today) and not qualify_optional(today, save) and not qualified(save, today) and not e.get("q_missed")
-            and now >= qualify_deadline(save, today, now.tzinfo)):
+    if qualify_charge_due(save, now):
         e["q_missed"] = True
         bank(save, -c["qualify_penalty"], "🚦 Missed qualifying")
         save["rival_heat"] = save.get("rival_heat", 0) + 1
