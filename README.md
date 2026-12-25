@@ -295,6 +295,9 @@ workflow) queues a command; it's applied by whoever holds the newest copy of the
 - **the Admin workflow / the nagger**, but only once the app has been quiet for 20 min, so an open tab can't save an
   older copy over the change. They back up the save first (🗄️ Backups (auto)).
 
+Whoever applies it also brings your phone's queued alarms in line, so cancelling a task from chat takes back its
+countdown and moving one moves it. The run's result says how many (`alarms`: counts only).
+
 A finish or a check-in counts from when you asked (the time Notion stamped on the command), not from when the app got
 to it: asked at 9 PM and applied after midnight, it's still that evening's.
 
