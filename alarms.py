@@ -387,7 +387,8 @@ def _commitments(save: dict, now: datetime) -> list[dict]:
                 out.append(_alarm(("cm", c["id"], d, "pace"), datetime.combine(d, datetime.min.time(), now.tzinfo)
                                   .replace(hour=8, minute=30), f"🎯 {c['name']}: {need} left this week",
                                   f"{left} day{'s' * (left != 1)} left to do it. Today's a good one.", 4, ["dart"],
-                                  behind and (C.rec(save, c["id"], d) or {}).get("status") not in ("in", "visit")))
+                                  behind and not C.paused(c, d)
+                                  and (C.rec(save, c["id"], d) or {}).get("status") not in ("in", "visit")))
     return out
 
 

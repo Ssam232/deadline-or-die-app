@@ -61,11 +61,29 @@ def held_total(save: dict) -> int:
     return sum(h["amount"] for h in save.get("held", []))
 
 
+def lands_at(save: dict, h: dict, tz) -> datetime:
+    """When a held penalty lands: HOLD_HOURS after the hit, not counting 🏖️ vacation days."""
+    import daily
+    d, until = _dt(h["at"], tz).date(), _dt(h["until"], tz)
+    while d <= until.date():
+        if daily.on_vacation(save, d):
+            until += timedelta(days=1)
+        d += timedelta(days=1)
+    return until
+
+
+def cancel_held(save: dict, at: datetime) -> int:
+    """A finish at `at` cancels what was still held then. Returns the coins that no longer land."""
+    gone = [h for h in save.get("held", []) if lands_at(save, h, at.tzinfo) > at]
+    save["held"] = [h for h in save.get("held", []) if h not in gone]
+    return sum(h["amount"] for h in gone)
+
+
 def settle(save: dict, now: datetime, bank) -> list[str]:
     """Held penalties nobody came back for land now (through the cap again; whatever doesn't fit is forgiven)."""
     msgs, keep = [], []
     for h in save.get("held", []):
-        if _dt(h["until"], now.tzinfo) > now:
+        if lands_at(save, h, now.tzinfo) > now:
             keep.append(h)
             continue
         room = max(0, cap(save) - charged_since(save, now - timedelta(hours=24)))

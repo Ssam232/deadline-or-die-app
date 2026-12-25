@@ -236,9 +236,17 @@ def _finish(save: dict, t: dict, cmd: dict, note: str, now: datetime, at: dateti
     t["status"], t["earned"] = "done", reward
     save["last_done_date"] = max(save.get("last_done_date") or "", at.date().isoformat())
     save["rust_days"] = 0
+    freed = _free_held(save, at)
     return (f"done: {t['title']} · +{reward} coins, +{xp_gain} XP, streak {save['streak']} ("
             + ("; ".join(why) + "; " if why else "listed reward; ") + "no pit crate)"
-            + (f" · proof: {photo.get('name') or 'photo'}" if sha else ""))
+            + (f" · proof: {photo.get('name') or 'photo'}" if sha else "") + freed)
+
+
+def _free_held(save: dict, at: datetime) -> str:
+    """🛡️ A finish cancels the penalties still held at that moment, like in the app. Returns the bit for the summary."""
+    import shield as SH
+    n = SH.cancel_held(save, at)
+    return f" · {n} in held penalties cancelled" if n else ""
 
 
 def _task_add(save: dict, cmd: dict, note: str, now: datetime, at: datetime, tz) -> tuple[dict, str]:
@@ -643,7 +651,8 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
         save["last_done_date"] = now.date().isoformat()
         save["rust_days"] = 0
         out["changed"] = [t["id"]]
-        out["summary"] = f"redeemed: {t['title']} · +{refund} coins, +{int(t.get('xp', 0)) // 2} XP"
+        out["summary"] = (f"redeemed: {t['title']} · +{refund} coins, +{int(t.get('xp', 0)) // 2} XP"
+                          + _free_held(save, at))
         return out
 
     if op == "cancel":
@@ -665,7 +674,7 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
         if new <= now + timedelta(minutes=5):
             raise Rejected(f"new due {new:%a %b %d %H:%M} is not in the future")
         out["old"] = {"deadline": t["deadline"]}
-        t["deadline"] = new.isoformat()
+        t.update(deadline=new.isoformat(), moved_from=t["deadline"])
         t.pop("_sig", None)  # its Notion row and calendar card re-sync with the new date
         out["changed"] = [t["id"]]
         out["summary"] = f"moved: {t['title']} · {out['old']['deadline'][:16]} → {new:%a %b %d %I:%M %p}"
@@ -718,7 +727,8 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
         start = date.fromisoformat(str(cmd.get("start") or now.date().isoformat()))
         end = date.fromisoformat(str(cmd.get("end") or ""))
         before = copy.deepcopy(save.get("vacations", []))
-        ok, msg = daily.book_vacation(save, start, end, now.date(), str(cmd.get("kind") or "holiday"))
+        # a day's notice counts from when you asked: asked at 10 PM, applied after midnight, tomorrow is still tomorrow
+        ok, msg = daily.book_vacation(save, start, end, at.date(), str(cmd.get("kind") or "holiday"))
         if not ok:
             raise Rejected(msg)
         out["old"] = {"vacations": before}
@@ -943,6 +953,14 @@ def resolve(n: Notion, tasks_db: str | None, save: dict, cmds: list[dict]) -> No
 
 
 # ─────────────── a status read for chat ───────────────
+def _lands(save: dict, h: dict, tz):
+    import shield as SH
+    try:
+        return SH.lands_at(save, h, tz).isoformat()
+    except (KeyError, ValueError):
+        return h.get("until")
+
+
 def status(save: dict, now: datetime, tz, admin: dict | None = None) -> dict:
     """Everything chat needs to answer "where am I at?", compact and in local time."""
     def local(s):
@@ -962,7 +980,7 @@ def status(save: dict, now: datetime, tz, admin: dict | None = None) -> dict:
         "xp": save.get("xp"), "level": level_of(int(save.get("xp", 0))),
         "car": (save.get("car") or {}).get("condition"), "rival_heat": save.get("rival_heat"),
         "shields": save.get("shields"), "held": [{"amount": h.get("amount"), "reason": h.get("reason"),
-                                                  "until": local(h.get("until"))} for h in save.get("held", [])],
+                                                  "until": local(_lands(save, h, tz))} for h in save.get("held", [])],
         "debt_since": save.get("debt_since"),
         "open_tasks": [{"id": t["id"], "title": t["title"], "due": local(t["deadline"]), "reward": t.get("reward"),
                         "penalty": t.get("penalty"), "todo_block": bool(t.get("todo_block")),
@@ -1160,7 +1178,23 @@ def process_outside(n: Notion, parent: str, ids: dict, save: dict, now: datetime
         rep["error"] = f"backup failed, nothing applied: {e}"
         return rep
     resolve(n, ids.get("tasks_db"), save, queued)
+    rev0, snap = int(save.get("rev", 0)), copy.deepcopy(save)
     results = apply_batch(save, queued, now, tz, by)
+    if any(r["state"] == "applied" for r in results) and not force_cold:
+        from notion_store import load_json
+        try:  # the backup and lookups took a while: did you open the app meanwhile?
+            fresh = load_json(n, ids["save_page"])
+            busy = bool(fresh) and (int(fresh.get("rev", 0)) != rev0
+                                    or app_quiet_min(fresh, read_page(n, page), now, tz) < COLD_MIN)
+        except ValueError:  # half-written: the app is saving right now
+            fresh, busy = None, True
+        except NotionError:  # can't check: go by the look we had, as before
+            fresh, busy = None, False
+        if busy:
+            save.clear()
+            save.update(fresh or snap)
+            rep["waiting"] = True  # still queued: the app applies them, on top of what you just did
+            return rep
     if any(r["state"] == "applied" for r in results):
         save["rev"] = int(save.get("rev", 0)) + REV_JUMP
         save["saved_at"] = now.isoformat()

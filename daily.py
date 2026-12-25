@@ -273,6 +273,70 @@ def auto_qualify(save: dict, now: datetime, bank) -> str | None:
             + f" · +{c['qualify_fuel']} fuel. You can still add more to today's mission.")
 
 
+def _dt(s: str, now: datetime) -> datetime:
+    d = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    return (d if d.tzinfo else d.replace(tzinfo=now.tzinfo)).astimezone(now.tzinfo)
+
+
+TIMER_MAX_H = 5  # an older timer is a forgotten one: it holds no deadline and no day
+
+
+def _grace(save: dict) -> timedelta:
+    return timedelta(minutes=int((save.get("settings") or {}).get("grace_minutes", 30)))
+
+
+def is_safety_car(save: dict, t: dict, now: datetime) -> bool:
+    """Is this the safety car of the day it was made on? (Any timer time that day counts toward it.)"""
+    return bool(t.get("created")) and peek_day(save, gday(save, _dt(t["created"], now))).get("safety_car") == t.get("id")
+
+
+def under_the_flag(save: dict, t: dict, now: datetime) -> bool:
+    """🏁 A timer you started on this task before its deadline is still running (or paused): the deadline waits for it,
+    like a car that crossed the line before the flag gets to finish its lap. After you stop, there's a short window to
+    prove it (clutch_until). A safety car waits for a timer on any task, since any timer time that day clears it."""
+    tm = save.get("timer") or {}
+    if tm.get("start"):
+        start = _dt(tm["start"], now)
+        if now - start < timedelta(hours=TIMER_MAX_H) and start < _dt(t["deadline"], now) + _grace(save) and (
+                tm.get("task_id") == t["id"]
+                or is_safety_car(save, t, now) and gday(save, start) == gday(save, _dt(t["created"], now))):
+            return True
+    return bool(t.get("clutch_until")) and now < _dt(t["clutch_until"], now)
+
+
+def fails_now(save: dict, t: dict, now: datetime) -> bool:
+    """Would the app fail this open task if it looked right now? Past the deadline and its grace, with no timer or
+    proof window holding it, on a day that isn't a vacation day (nor was the deadline's: that one waits)."""
+    dl = _dt(t["deadline"], now)
+    return (t.get("status") == "open" and not t.get("todo_block") and now > dl + _grace(save)
+            and not under_the_flag(save, t, now) and not on_vacation(save, gday(save, now))
+            and not on_vacation(save, gday(save, dl)))
+
+
+def proof_window(save: dict, d: date, now: datetime) -> bool:
+    """Can something due on day d still be handed in on time (its grace, or the window after a timer)? It would count
+    for day d, so d isn't judged yet."""
+    return any(t.get("status") == "open" and not t.get("todo_block") and gday(save, _dt(t["deadline"], now)) == d
+               and (now <= _dt(t["deadline"], now) + _grace(save) or under_the_flag(save, t, now))
+               for t in save.get("tasks", []) if t.get("deadline"))
+
+
+def last_active(save: dict, today: date) -> date:
+    """The last day you did ANYTHING real: finished a task, logged a focus session, claimed a daily, or journaled."""
+    days = [save.get("last_done_date") or "2000-01-01"]
+    days += [x.get("date", "") for x in save.get("focus_log", [])[-50:]]
+    days += [c.split("#", 1)[0] for c in save.get("habit_claims", [])[-60:]]
+    days += [d for d, lg in (save.get("habit_log") or {}).items() if any(int(v or 0) > 0 for v in lg.values())]
+    days += [k for k, e in (save.get("journal") or {}).items() if e.get("pm") or e.get("am")]
+    return date.fromisoformat(max(d for d in days if d and d <= today.isoformat()))
+
+
+def idle_days(save: dict, today: date) -> int:
+    """🟫 Days since anything real, for the rust: vacation days don't count."""
+    idle = (today - last_active(save, today)).days
+    return idle - sum(1 for i in range(1, idle + 1) if on_vacation(save, today - timedelta(days=i)))
+
+
 def pit_stops_used(save: dict, d: date) -> int:
     y, w, _ = d.isocalendar()
     return sum(1 for k, v in save.get("days", {}).items()
@@ -457,6 +521,36 @@ def qualify_charge_due(save: dict, now: datetime) -> bool:
             and not peek_day(save, today).get("q_missed") and now >= qualify_deadline(save, today, now.tzinfo))
 
 
+def _good_day(save: dict, d: date) -> bool:
+    return bool(finished_on(save, d) or slice_worked(save, d) or C.attended_on(save, d))  # 📍 showing up counts
+
+
+def _credit(save: dict, d: date) -> list[str]:
+    """Day d counted: the streak grows, and every 7th day earns a shield."""
+    save["day_streak"] = save.get("day_streak", 0) + 1
+    save["best_day_streak"] = max(save.get("best_day_streak", 0), save["day_streak"])
+    day(save, d)["settled"] = "ok"
+    if SH.earn_shield(save):
+        return [f"🛡️ {save['day_streak']}-day streak → you earned a **streak shield** "
+                f"({save['shields']}/{SH.SHIELD_MAX}). It saves the streak from one zero day."]
+    return []
+
+
+def _credit_before_break(save: dict, d: date, since: date) -> list[str]:
+    """Back from a vacation longer than the look-back: the good days just before it still count for the streak
+    (nothing that old is ever charged)."""
+    msgs, first = [], d
+    while on_vacation(save, first - timedelta(days=1)):
+        first -= timedelta(days=1)
+    if first == d:
+        return msgs
+    for i in range(SETTLE_LOOKBACK_DAYS, 0, -1):
+        x = first - timedelta(days=i)
+        if x >= since and not peek_day(save, x).get("settled") and not is_rest(save, x) and _good_day(save, x):
+            msgs += _credit(save, x)
+    return msgs
+
+
 def settle(save: dict, now: datetime, bank, make_safety_car) -> list[str]:
     """Apply zero-day and missed-qualifying consequences. Idempotent: safe to call on every load.
 
@@ -468,10 +562,13 @@ def settle(save: dict, now: datetime, bank, make_safety_car) -> list[str]:
     d = max(since, today - timedelta(days=SETTLE_LOOKBACK_DAYS))
     charged, forgiven = 0, 0
     tm = save.get("timer")
+    msgs += _credit_before_break(save, d, since)
     while d < today:
         if (tm and tm.get("start") and gday(save, datetime.fromisoformat(tm["start"])) <= d
-                and now - datetime.fromisoformat(tm["start"]) < timedelta(hours=5)):  # a forgotten timer holds nothing
+                and now - datetime.fromisoformat(tm["start"]) < timedelta(hours=TIMER_MAX_H)):  # a forgotten timer holds nothing
             break  # 🏁 a session that started that day is still running: the day settles once it's logged
+        if proof_window(save, d, now):
+            break  # 🏁 something due that day can still be handed in on time, and would count for it
         e = day(save, d)
         if not e.get("settled"):
             if not is_rest(save, d) and not e.get("slices_settled") and (slices(save, d) or promised(save, d)):
@@ -483,13 +580,8 @@ def settle(save: dict, now: datetime, bank, make_safety_car) -> list[str]:
                                 + (f"\n\nTotal −{pen} (capped)" if pen == SLICE_PEN_CAP else ""))
             if is_rest(save, d):
                 e["settled"] = "rest"
-            elif finished_on(save, d) or slice_worked(save, d) or C.attended_on(save, d):  # 📍 showing up counts
-                save["day_streak"] = save.get("day_streak", 0) + 1
-                save["best_day_streak"] = max(save.get("best_day_streak", 0), save["day_streak"])
-                e["settled"] = "ok"
-                if SH.earn_shield(save):
-                    msgs.append(f"🛡️ {save['day_streak']}-day streak → you earned a **streak shield** "
-                                f"({save['shields']}/{SH.SHIELD_MAX}). It saves the streak from one zero day.")
+            elif _good_day(save, d):
+                msgs += _credit(save, d)
             elif d.weekday() in WEEKEND or on_holiday(save, d):  # weekends and 🎄 holidays: an empty one costs nothing
                 e["settled"] = "weekend"
             elif charged >= MAX_CHARGED_ZERO_DAYS:

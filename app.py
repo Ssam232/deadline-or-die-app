@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import functools
 import hashlib
 import hmac
 import html
@@ -662,6 +663,59 @@ def _offer_latest(state: dict, saved: bool = False) -> bool:
     return True
 
 
+def _adopt(new: dict) -> dict:
+    """One live copy of the game per server. A save read from Notion joins the copy every open tab already holds (it's
+    updated in place when Notion's is newer), so no tab, button or timer is ever left holding an older one: a tap there
+    used to save that older copy over whatever the phone, or a change from chat, had done since."""
+    cur = _mem_latest()
+    live = cur[1] if cur and isinstance(cur[1], dict) else None
+    if live is None or live is new:
+        return new
+    if int(new.get("rev", 0)) > int(live.get("rev", 0)):
+        live.update(new)
+        for k in [k for k in live if k not in new]:
+            live.pop(k, None)
+    return live
+
+
+OUTSIDE_AFTER_MIN = 15  # nothing outside the app writes the save until it's been quiet for 20 min (admin.COLD_MIN)
+
+
+def _catch_up(state: dict, every: int = 30) -> None:
+    """Before a tap in a tab that's been sitting idle changes anything: a change made from chat may have been written
+    to the Notion save meanwhile. Read it first (at most every `every` seconds), or this tap would save over it."""
+    if not notion_cfg() or _saver().pending():
+        return
+    try:
+        if now() - parse_dt(state["saved_at"]) < timedelta(minutes=OUTSIDE_AFTER_MIN):
+            return
+    except (KeyError, TypeError, ValueError):
+        pass
+    if time.time() - st.session_state.get("_caught_up", 0) < every:
+        return
+    st.session_state["_caught_up"] = time.time()
+    try:
+        n, ids = notion_ctx()
+        data = load_json(n, ids["save_page"])
+    except Exception:  # noqa: BLE001 — Notion's having a moment: carry on with what we have, as before
+        return
+    if data and int(data.get("rev", 0)) > int(state.get("rev", 0)):
+        _adopt(_scrub(_merge(default_state(), data)))
+
+
+def caught_up(every: int = 30):
+    """For buttons and page parts that run without the whole page: _catch_up on the state they were given."""
+    def deco(fn):
+        @functools.wraps(fn)
+        def run(*a, **kw):
+            state = next((x for x in (*a, *kw.values()) if isinstance(x, dict) and "ledger" in x), None)
+            if state is not None:
+                _catch_up(state, every)
+            return fn(*a, **kw)
+        return run
+    return deco
+
+
 def load_state() -> dict:
     """Notion save if configured (cached per session for SESSION_TTL), else the local file."""
     if not notion_cfg():
@@ -713,12 +767,12 @@ def load_state() -> dict:
         return _scrub(cached)
     mem = _mem_latest()
     landing = _saver().pending() or getattr(_saver(), "dirty", False)
-    if landing and mem and isinstance(mem[1], dict) and int(mem[1].get("rev", 0)) > int(data.get("rev", 0)):
+    if mem and isinstance(mem[1], dict) and int(mem[1].get("rev", 0)) > int(data.get("rev", 0)):
         # Notion is behind because our newest save is still landing (or didn't make it): use this server's copy,
         # never the older one — otherwise your next tap saves the old copy over your newest progress
-        st.session_state["_state"], st.session_state["_state_ts"] = mem[1], time.time()
-        return _scrub(mem[1])
-    state = _scrub(_merge(default_state(), data))
+        if not landing:
+            st.session_state["_resave"] = True  # nothing is on its way: send it again
+    state = _adopt(_scrub(_merge(default_state(), data)))  # (keeps the server's copy when that's the newer one)
     st.session_state["_state"], st.session_state["_state_ts"] = state, time.time()
     _offer_latest(state)
     st.session_state["_fresh_load"] = True
@@ -1184,7 +1238,8 @@ def needs_settle(state: dict, n_: datetime) -> bool:
     since = state.get("daily_since")
     tm = state.get("timer")
     held_ = bool(timer_live(tm) and daily.gday(state, parse_dt(tm["start"])) <= y)  # 🏁 settles once logged
-    if since and since <= y.isoformat() and not held_ and not (state.get("days", {}).get(y.isoformat()) or {}).get("settled"):
+    if since and since <= y.isoformat() and not held_ and not daily.proof_window(state, y, n_) \
+            and not (state.get("days", {}).get(y.isoformat()) or {}).get("settled"):
         return True
     yd = DL.day_for(n_, _bailed(state), DAY_END) - timedelta(days=1)
     if DL.habits(state) and (state.get("habits_settled") or "") < yd.isoformat():
@@ -1193,7 +1248,7 @@ def needs_settle(state: dict, n_: datetime) -> bool:
     if any(t["status"] == "open" and n_ > parse_dt(t["deadline"]) + grace and not under_the_flag(state, t)
            for t in state.get("tasks", [])):
         return True
-    return any(parse_dt(h["until"]) <= n_ for h in state.get("held", []))
+    return any(SH.lands_at(state, h, TZ) <= n_ for h in state.get("held", []))
 
 
 def _backup_async(state: dict, label: str) -> None:
@@ -1224,7 +1279,7 @@ def fresh_for_settle(state: dict, fresh: bool) -> dict:
         except Exception:  # noqa: BLE001 — can't check: settle from what we have (penalties are capped anyway)
             data = None
         if data and int(data.get("rev", 0)) > int(state.get("rev", 0)):
-            state = _merge(default_state(), data)
+            state = _adopt(_merge(default_state(), data))
             st.session_state["_state"], st.session_state["_state_ts"] = state, time.time()
             _offer_latest(state)
     if state.get("backup_day") != now().date().isoformat():
@@ -1521,8 +1576,11 @@ def sync_from_notion(state: dict, pf: SP.Prefetch | None = None) -> tuple[list[t
             t.pop("_sig", None)
             changed = True
         elif r["due"] and abs((due_to_dt(r["due"], TZ) - parse_dt(t["deadline"])).total_seconds()) > 60:
-            msgs.append(("warning", f"⏳ Moving **{t['title']}**'s date in Notion doesn't count — deadlines only "
-                                    "move by buying an extension. Put it back."))
+            ours = [parse_dt(t[k]) for k in ("vac_moved", "moved_from") if t.get(k)]
+            # (still on a date we moved it from, after a vacation or from chat: Notion just hasn't heard yet)
+            if not any(abs((due_to_dt(r["due"], TZ) - d_).total_seconds()) <= 60 for d_ in ours):
+                msgs.append(("warning", f"⏳ Moving **{t['title']}**'s date in Notion doesn't count — deadlines only "
+                                        "move by buying an extension. Put it back."))
             t.pop("_sig", None)
             changed = True
     for page, t in mine.items():
@@ -1792,22 +1850,10 @@ def fail_task(state: dict, t: dict, reason: str) -> str:
     return msg
 
 
-def last_active(state: dict) -> date:
-    """The last day you did ANYTHING real: finished a task, logged a focus session, claimed a daily, or journaled."""
-    days = [state.get("last_done_date") or "2000-01-01"]
-    days += [x.get("date", "") for x in state.get("focus_log", [])[-50:]]
-    days += [c.split("#", 1)[0] for c in state.get("habit_claims", [])[-60:]]
-    days += [d for d, lg in (state.get("habit_log") or {}).items() if any(int(v or 0) > 0 for v in lg.values())]
-    days += [k for k, e in (state.get("journal") or {}).items() if e.get("pm") or e.get("am")]
-    today = now().date().isoformat()
-    return date.fromisoformat(max(d for d in days if d and d <= today))
-
-
 def process_rust(state: dict) -> str | None:
     """Loss aversion: an idle car rusts. ANY real activity holds it off (a finish, a focus session, ticking a daily,
     the journal). Rust charged under the old finishes-only rule is given back."""
-    idle = (now().date() - last_active(state)).days
-    idle -= sum(1 for i in range(1, idle + 1) if daily.on_vacation(state, now().date() - timedelta(days=i)))  # 🏖️
+    idle = daily.idle_days(state, now().date())
     due = max(0, idle - IDLE_GRACE_DAYS)
     if due < state["rust_days"]:  # you were active after all: the rust comes off
         back = RUST_PER_DAY * (state["rust_days"] - due)
@@ -2025,7 +2071,7 @@ SOUNDS = {
 CLUTCH_PROOF_MIN = 30  # 🏁 under the flag: after a timer that crossed the deadline stops, this long to hand in proof
 
 
-TIMER_MAX_H = 5  # no session runs longer (a 4 h flow + its hour): an older timer is a forgotten one, and trusts nothing
+TIMER_MAX_H = daily.TIMER_MAX_H  # no session runs longer: an older timer is a forgotten one, and trusts nothing
 
 
 def timer_live(tm: dict | None) -> bool:
@@ -2293,13 +2339,8 @@ def retire_stale_timer(state: dict) -> None:
 
 
 def under_the_flag(state: dict, t: dict) -> bool:
-    """🏁 A timer you started on this task before its deadline is still running (or paused): the deadline waits for it,
-    like a car that crossed the line before the flag gets to finish its lap. After you stop, CLUTCH_PROOF_MIN to prove it."""
-    grace = timedelta(minutes=state["settings"]["grace_minutes"])
-    tm = state.get("timer")
-    if timer_live(tm) and tm.get("task_id") == t["id"] and parse_dt(tm["start"]) < parse_dt(t["deadline"]) + grace:
-        return True
-    return bool(t.get("clutch_until")) and now() < parse_dt(t["clutch_until"])
+    """🏁 A timer that was running when the deadline hit holds it, then CLUTCH_PROOF_MIN to prove it (daily.py)."""
+    return daily.under_the_flag(state, t, now())
 
 
 def process_overdue(state: dict) -> list[str]:
@@ -2311,7 +2352,7 @@ def process_overdue(state: dict) -> list[str]:
     for t in state["tasks"]:  # 🏖️ deadlines that fell inside a vacation wait for the end of your first day back
         if t["status"] == "open" and now() > parse_dt(t["deadline"]) + grace:
             dd = night_day(parse_dt(t["deadline"]))
-            if daily.on_vacation(state, dd) and not t.get("vac_moved"):
+            if daily.on_vacation(state, dd):
                 t["vac_moved"] = t["deadline"]
                 t["deadline"] = (daily.day_close(state, back, TZ)).isoformat()
                 msgs.append(f"🏖️ **{t['title']}** came due while you were away: it's due tonight instead.")
@@ -2645,6 +2686,7 @@ def togo_label(label: str, key: str, default) -> str:
     return f"{label} · {R.days_to_go(d_, now().date())}" if isinstance(d_, date) else label
 
 
+@caught_up()
 def _toggle_fold(state: dict, k: str, default: bool = True) -> None:
     """A fold button that isn't an expander (for cards that hold expanders themselves). Remembered like fold()."""
     folds = state.setdefault("folds", {})
@@ -2829,7 +2871,7 @@ def render_proof_form(state: dict, t: dict, mode: str, scope: str = "") -> None:
     t.update({"completed_at": at.isoformat(), "proof_note": note.strip(), "proof_link": link.strip(),
               "proof_file": proof_path, "verdict": verdict, "proof_timer": round(fm, 1) if timer_ok else None})
     if mode == "open" and at > parse_dt(t["deadline"]):  # 🏁 finished under the flag: it counts for its own day
-        t.update(credit_day=parse_dt(t["deadline"]).date().isoformat(), clutch=True)
+        t.update(credit_day=night_day(parse_dt(t["deadline"]).astimezone(TZ)).isoformat(), clutch=True)
     t.pop("clutch_until", None)
     if offs:
         t.update(proof_kind="offscreen", proof_detail=detail.strip()[:200])
@@ -3661,6 +3703,7 @@ def _prayer_line(state: dict, count: int) -> str:
     return "<div style='font-size:var(--fs-s,.875rem);color:#8b909c'>all of today's prayer windows are done</div>"
 
 
+@caught_up()
 def _dl_tap(state: dict, h: dict, d, delta: int) -> None:
     """+1 / ↩ as a click callback: the dailies card redraws already updated, without rerunning the page."""
     n_ = DL.tap(state, h["id"], d, delta)
@@ -3757,6 +3800,7 @@ def _bailed(state: dict):
 
 
 @st.fragment
+@caught_up()
 def render_dailies(state: dict) -> None:
     if st.session_state.pop("_dl_full", False):
         st.rerun(scope="app")
@@ -4097,6 +4141,7 @@ def _q_put(txt: str, chip_min: int | None, state: dict | None) -> None:
     _q_keep(state)
 
 
+@caught_up()
 def _q_edit(i: int, key: str, state: dict | None) -> None:
     """Change a queued task's type or time from its suggestion chip."""
     pend = st.session_state.get("q_pending") or []
@@ -4111,6 +4156,7 @@ def _q_edit(i: int, key: str, state: dict | None) -> None:
     _q_keep(state)
 
 
+@caught_up()
 def _q_drop(i: int, state: dict | None) -> None:
     pend = st.session_state.get("q_pending") or []
     if i < len(pend):
@@ -4145,6 +4191,7 @@ def _render_queue(where, pending: list, fk: int, state: dict) -> None:
 
 
 @st.fragment
+@caught_up()
 def _q_tpl(key: str, state: dict) -> None:
     """One tap on a preset (📨 Clear inbox, 🧠 Write 300 words…) queues it for today's mission."""
     label = st.session_state.get(key)
@@ -4708,10 +4755,12 @@ def paper_label(p: dict, order: bool = True) -> str:
     return (f"{p['order']} · " if order and p.get("order") else "") + p["title"][:90] + (f" — {who}" if who else "")
 
 
+@caught_up()
 def _pair_paper(state: dict, t: dict, widget: str, proof_key: str, papers: list[dict]) -> None:
     """Runs when you change the papers on a reading task: it takes their names and links, gets PAPER_MIN (1 h) per paper
     (the timer starts from that; flow extensions cover the rest), and finishing it marks them all read."""
     _proof_touch(proof_key)  # keep this panel open
+    t = next((x for x in state["tasks"] if x["id"] == t["id"]), t)  # (a newer copy may just have been loaded)
     by = {p["key"]: p for p in papers}
     picks = [k for k in (st.session_state.get(widget) or []) if k in by]
     if picks:
@@ -5837,6 +5886,7 @@ def sort_mode(state: dict) -> str:
     return m if m in RK.MODES else "start"
 
 
+@caught_up()
 def _set_sort(state: dict, key: str) -> None:
     v = st.session_state.get(key)
     if v and v != sort_mode(state):
@@ -5890,6 +5940,7 @@ def _next_up(state: dict, stt: dict) -> dict | None:
     return None
 
 
+@caught_up()
 def _mv(state: dict, tid: str, step: int) -> None:
     """↑/↓ in Arrange: move one mission item (callback, so the list redraws already moved)."""
     stt = daily.status(state, now())
@@ -5904,6 +5955,7 @@ def _mv(state: dict, tid: str, step: int) -> None:
     save_state(state)
 
 
+@caught_up()
 def _set_start(state: dict, tid: str, key: str) -> None:
     """A start time for a mission item (optional). Clearing it falls back to the planned schedule."""
     t = next((x for x in state["tasks"] if x["id"] == tid), None)
@@ -5945,6 +5997,7 @@ def _due_label(v: str) -> str:
     return f"due: {hm}" if d_.date() == now().date() else f"due: {d_:%a} {hm}"
 
 
+@caught_up()
 def _set_due(state: dict, tid: str, key: str) -> None:
     t = next((x for x in state["tasks"] if x["id"] == tid), None)
     v = st.session_state.get(key)
@@ -6417,7 +6470,7 @@ def _shield_strip(state: dict, n_: datetime) -> None:
     bits = []
     held = SH.held_total(state)
     if held:
-        until = min(parse_dt(h["until"]) for h in state["held"])
+        until = min(SH.lands_at(state, h, TZ) for h in state["held"])
         bits.append(f"<span class='hot'>{DS.ms('shield')} <b>{held}</b> held · finish one task by {until:%a %I:%M %p}".replace(" 0", " ")
                     + " and it's cancelled</span>")
     offer = SH.comeback_offer(state, n_)
@@ -6448,6 +6501,7 @@ def _bail_close() -> None:
 
 
 @st.dialog("🪂 Bail out of today", on_dismiss=_bail_close)
+@caught_up()
 def _bail_dialog(state: dict) -> None:
     n_ = now()
     st.caption(f"Once a week ({daily.bailouts_left(state, n_.date())} left). Today stops counting against you, "
@@ -7018,6 +7072,7 @@ def render_timer(state: dict, big: bool = False) -> None:
             _timer_controls(state)
 
 
+@caught_up()
 def _skip_break(state: dict) -> None:
     """Runs the moment you tap ☕ Skip break. Checks the clock right then (the button no longer waits for the
     controls' 10-second refresh to switch itself on), so a tap during a break always lands."""
@@ -7047,6 +7102,7 @@ def _skip_break(state: dict) -> None:
 
 
 @st.fragment(run_every=10)
+@caught_up(240)
 def _timer_controls(state: dict) -> None:
     """Pause / skip break / stop. Refreshes itself so 'Skip break' shows up when a break starts."""
     tm = state.get("timer")
@@ -7217,6 +7273,10 @@ def timer_overtime_close(state: dict) -> bool:
     eff = PM.effective_elapsed(tm, now().timestamp())
     if overtime(tm, eff) <= OT_ROLL:
         return False
+    _catch_up(state)  # about to log it and save
+    tm = state.get("timer")
+    if not tm:
+        return False
     t = next((x for x in state["tasks"] if x["id"] == tm.get("task_id")), None)
     mins = min(PM.credited(tm, eff), tm["planned"] + tm.get("over_total", 0.0))
     state.pop("timer", None)
@@ -7230,6 +7290,7 @@ def timer_overtime_close(state: dict) -> bool:
     return True
 
 
+@caught_up()
 def timer_keep_going(state: dict) -> None:
     """🌊 The 'keep going' answer, wherever it's pressed: a flow check-in → next check-in; a timed session → +15."""
     tm = state.get("timer")
@@ -7244,6 +7305,7 @@ def timer_keep_going(state: dict) -> None:
     save_state(state)
 
 
+@caught_up()
 def timer_stop_log(state: dict, confirmed: bool | None = None) -> bool:
     """⏹️ Stop & log, wherever it's pressed. Long past the flag it needs your answer first (returns False then):
     confirmed=True logs the overtime (up to an hour), False logs up to FINISH_GRACE past the flag."""
@@ -7936,23 +7998,25 @@ def safety_car_minutes(state: dict, sc: dict) -> float:
 def clear_safety_car(state: dict) -> str:
     """🚨 The safety car asks for 30 focused minutes on anything real, so 30 timer minutes on any task after it came
     out (adding up across sessions) bring it in: done and paid, the proof being those sessions."""
-    sc_id = daily.peek_day(state, gtoday()).get("safety_car")
-    sc = next((x for x in state["tasks"] if x["id"] == sc_id and x["status"] == "open"), None) if sc_id else None
+    at = now()  # (last night's too: a timer that ran past midnight was started on its day, and is only logged now)
+    sc = next((x for x in state["tasks"] if x["status"] == "open" and daily.is_safety_car(state, x, at)), None)
     if not sc:
         return ""
     got = safety_car_minutes(state, sc)
     if got < SAFETY_CAR_MIN:
         return f"🚨 Safety car: **{int(got)}/{SAFETY_CAR_MIN} min** of timer time logged since it came out."
-    at = now()
     reward, why = compute_reward(state, sc, at)
     bank(state, reward, f"🏁 Done: {sc['title']}")
     sc.update(status="done", earned=reward, completed_at=at.isoformat(), proof_timer=round(got, 1), proof_kind="timer",
-              proof_note=f"Cleared by {int(got)} min of timer time on your own tasks after the safety car came out.")
+              proof_note=f"Cleared by {int(got)} min of timer time on your own tasks after the safety car came out.",
+              credit_day=daily.gday(state, parse_dt(sc["created"]).astimezone(TZ)).isoformat())
+    back = SH.on_finish(state, at, reward, bank)  # it's a finish like any other: held penalties go
     state["xp"] += max(1, int(sc.get("xp") or 0))
     state["streak"] += 1
     state["best_streak"] = max(state["best_streak"], state["streak"])
     save_state(state)
-    return f"🟢 **Safety car in.** Your {int(got)} timer minutes cleared it: **+{reward} coins** ({why}). Green flag, keep going."
+    return f"🟢 **Safety car in.** Your {int(got)} timer minutes cleared it: **+{reward} coins** ({why}). Green flag, keep going." \
+        + "".join(f"\n\n{m_}" for m_ in back)
 
 
 def _log_session(state: dict, t: dict, start: datetime, mins: float, tm: dict) -> None:
@@ -9938,8 +10002,8 @@ crash_msgs += daily.settle(state, now(), bank, make_safety_car)
 _excused = daily.excuse_outages(state, bank)
 crash_msgs += DL.settle(state, DL.day_for(now(), _bailed(state), DAY_END), bank, daily.is_rest)
 crash_msgs += SH.settle(state, now(), bank)
-crash_msgs += CM.settle(state, now(), bank, daily.level_factor(state))  # 📍 flakes and quota weeks
 crash_msgs += CM.sync_links(state, now(), bank, daily.level_factor(state), gtoday())  # 🔗 session to-dos ↔ quota visits
+crash_msgs += CM.settle(state, now(), bank, daily.level_factor(state))  # 📍 flakes and quota weeks (visits counted first)
 _made_good = daily.make_good(state, bank, DL)
 _moved_off = daily.release_moved(state)
 # 🏆 seasons: keep the season's best streak, close a finished season (trophy + fresh grid), rotate the top track
@@ -12073,7 +12137,7 @@ with tab_set:
                     _backup_async(state, "before restoring a file")
                     new_ = _merge(default_state(), json.loads(restore.getvalue()))
                     new_["rev"] = int(state.get("rev", 0)) + 1
-                    save_state(new_)
+                    save_state(_adopt(new_))
                     flash("Save restored.")
                     st.rerun()
                 except Exception as e:
@@ -12105,7 +12169,7 @@ with tab_set:
                             _backup_async(state, "before restoring a backup")
                             new_ = _merge(default_state(), data_)
                             new_["rev"] = int(state.get("rev", 0)) + 1
-                            save_state(new_)
+                            save_state(_adopt(new_))
                             st.session_state.pop("bk_list", None)
                             flash("🗄️ Backup restored.")
                             st.rerun()
@@ -12115,7 +12179,7 @@ with tab_set:
                 _backup_async(state, "before reset")
                 fresh_ = default_state()
                 fresh_["rev"] = int(state.get("rev", 0)) + 1
-                save_state(fresh_)
+                save_state(_adopt(fresh_))
                 flash("Fresh start.", "warning")
                 st.rerun()
 

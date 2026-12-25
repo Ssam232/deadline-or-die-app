@@ -90,18 +90,20 @@ def parse_dt(s: str) -> datetime:
     return d if d.tzinfo else d.replace(tzinfo=TZ)
 
 
-def collect(save: dict, rows: list[dict]) -> list[dict]:
+def collect(save: dict, rows: list[dict], now: datetime | None = None) -> list[dict]:
+    """Open tasks (and rows still only in Notion). "dnf": would the app really fail it right now? A task in its grace,
+    held by a timer or due during a vacation isn't lost, and a row the app never brought in can't be."""
     out = []
     for t in save.get("tasks", []):
         if t.get("status") == "open" and not t.get("todo_block"):  # 🎯 to-do blocks have no real deadline
             out.append({"key": t["id"], "title": t["title"], "deadline": parse_dt(t["deadline"]),
                         "reward": t["reward"], "penalty": t["penalty"], "consequence": t.get("consequence", ""),
-                        "unsynced": False})
+                        "unsynced": False, "dnf": daily.fails_now(save, t, now) if now else True})
     known = {t.get("sync_page") for t in save.get("tasks", [])}
     for r in rows:  # rows added in Notion that the app hasn't pulled in yet still count
         if not r["app_id"] and r["page_id"] not in known and r["due"] and r["status"] in (None, "Open"):
             out.append({"key": r["page_id"], "title": r["title"] or "(untitled)", "deadline": due_to_dt(r["due"], TZ),
-                        "reward": 45, "penalty": 35, "consequence": r["consequence"], "unsynced": True})
+                        "reward": 45, "penalty": 35, "consequence": r["consequence"], "unsynced": True, "dnf": False})
     return out
 
 
@@ -418,6 +420,12 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
     mem = load_json(n, ids["nag_page"]) or {}
     mem.setdefault("tasks", {})
     rows = pull_rows(n, ids["tasks_db"])
+    try:  # the housekeeping above takes a while: what you did in the app meanwhile must not be nagged about
+        newer = load_json(n, ids["save_page"])
+        if newer and int(newer.get("rev", 0)) >= int(save.get("rev", 0)):
+            save = newer
+    except (NotionError, ValueError):  # mid-write or unreachable: the copy from a minute ago will do
+        pass
     ctx = {"name": save.get("settings", {}).get("player_name") or "driver", "streak": save.get("streak", 0)}
     quiet, today, sent = in_quiet(now.hour), now.date().isoformat(), []
 
@@ -431,12 +439,12 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
              click=f"{app_url}{'&' if '?' in app_url else '?'}to={to}" if app_url else app_url)  # lands on that section
         sent.append(title)
 
-    tasks = collect(save, rows)
+    tasks = collect(save, rows, now)
     for t in tasks:
         mins = (t["deadline"] - now).total_seconds() / 60
         stg = stage_of(mins)
         m = mem["tasks"].get(t["key"], {"stage": 0, "last": None})
-        if stg == 0 or (stg == 5 and m["stage"] >= 5):
+        if stg == 0 or (stg == 5 and (m["stage"] >= 5 or not t["dnf"])):
             continue
         if stg == 5 and now - t["deadline"] > STALE_MISS:
             mem["tasks"][t["key"]] = {"stage": 5, "last": now.isoformat()}
@@ -593,13 +601,12 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
                      f"📋 Today's run sheet, {ctx['name']}", f"🟢 Good morning, {ctx['name']}"], today),
              body, 3, ["checkered_flag"])
 
-    last_done = save.get("last_done_date")
-    if last_done and not quiet and mem.get("rust") != today:
-        idle = (now.date() - date.fromisoformat(last_done)).days
+    if save.get("last_done_date") and not quiet and not away_ and mem.get("rust") != today:
+        idle = daily.idle_days(save, now.date())  # the app's own count: dailies and the journal keep it moving too
         if idle >= 2:
             mem["rust"] = today
             send("🟫 Your car is rusting",
-                 f"{idle} days without finishing anything. −4% condition a day until you do. "
+                 f"{idle} days with nothing logged. −4% condition a day until you do anything real. "
                  f"Rival heat: {save.get('rival_heat', 0)}.", 4, ["wrench"])
 
     if save:  # keep-alive so the PC enforcer / iPhone Shortcut always have a fresh lock state
