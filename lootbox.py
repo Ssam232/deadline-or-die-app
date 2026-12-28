@@ -57,6 +57,24 @@ def grant(save: dict, tier: str, why: str, now: datetime) -> dict:
     return c
 
 
+def prayer_crate(save: dict, h: dict, count: int, d: date, at: datetime) -> str | None:
+    """⬜ A prayer logged inside its window (at) earns a silver crate, once per prayer. `count` is the day's count after
+    logging it. Returns the prayer's name if it earned one."""
+    import daily
+    import prayers as PR
+    if not PR.is_prayer_daily(h) or d != daily.gday(save, at):
+        return None
+    cur = PR.status(count - 1, at, **PR.settings_of(save))["current"]
+    done = save.setdefault("prayer_crates", {}).setdefault(d.isoformat(), [])
+    if not cur or count != cur["i"] + 1 or cur["name"] in done:
+        return None
+    done.append(cur["name"])
+    for k in [k for k in save["prayer_crates"] if k < (d - timedelta(days=7)).isoformat()]:
+        save["prayer_crates"].pop(k)
+    grant(save, "silver", f"🕌 {cur['name']} on time", at)
+    return cur["name"]
+
+
 def pending(save: dict, now: datetime) -> list[dict]:
     """Unopened crates, oldest first; ones older than EXPIRE_DAYS quietly go."""
     keep = [c for c in save.get("crates", []) if now - datetime.fromisoformat(c["at"]) < timedelta(days=EXPIRE_DAYS)]

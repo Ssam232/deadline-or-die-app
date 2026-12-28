@@ -290,5 +290,6 @@ def ms(name: str) -> str:
     return f"<i class='dod-ms' aria-hidden='true'>{name}</i>"
 
 
-def css() -> str:
-    return f"<style>@import url('{FONTS}');{TOKENS}{COMPONENTS}</style>"
+def css(more: str = "") -> str:
+    """more: component CSS that lives next to its drawing code (vessels.py)."""
+    return f"<style>@import url('{FONTS}');{TOKENS}{COMPONENTS}{more}</style>"

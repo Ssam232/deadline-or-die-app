@@ -40,16 +40,17 @@ RESULT_MARK = "ADMIN RESULT"   # the Admin workflow's last result (the repo is p
 COLD_MIN = 20          # minutes without an app save or heartbeat before anyone but the app may write the save
 REV_JUMP = 10          # an outside write lands well above any copy an open tab could still be holding
 KEEP_LOG = 60          # applied/rejected command blocks kept on the page as the audit log
+KEEP_TAPS = 6          # …and the blocks of dailies logged from the phone, which come in every day
 REDEEM_WINDOW_H = 72   # same as the app
 DONE_KEEP = 200        # ids of applied commands remembered in the save (so nothing applies twice)
 
 COMMANDS = ("task_add", "complete", "redeem", "cancel", "move", "rename", "coins", "xp", "streak", "holiday", "holiday_off",
             "todo_add", "todo_done", "set", "get", "note",
             "commit_add", "commit_edit", "commit_pause", "commit_resume", "commit_remove", "commit_list",
-            "commit_checkin")
+            "commit_checkin", "daily_log")
 READ_ONLY = ("get", "note", "commit_list")
 SETTLES = ("task_add", "complete", "redeem", "cancel", "move", "holiday", "commit_checkin", "commit_pause",
-           "commit_edit", "commit_remove")  # what a penalty can hinge on: these don't wait behind a held-up command
+           "commit_edit", "commit_remove", "daily_log")  # what a penalty can hinge on: these don't wait behind a held-up command
 PHOTO_MAX = 20_000_000
 PHOTO_TYPES = ("image", "file", "pdf")
 MIN_NOTE = 15          # a proof note is a real sentence, like in the app
@@ -466,6 +467,42 @@ def _commit_view(save: dict, c: dict, today: date) -> dict:
 
 
 # ─────────────── the commands ───────────────
+def is_taps(cmd: dict) -> bool:
+    """Dailies logged from phone notifications, filed by the nagger (not something asked for in chat)."""
+    return cmd.get("op") == "daily_log" and isinstance(cmd.get("taps"), list)
+
+
+def _daily_log(save: dict, cmd: dict, now: datetime, at: datetime, tz) -> dict:
+    """🔁 Log a daily. From chat: daily (id, or part of its name), add (default 1) or set, and date (default: the day
+    the Dailies card was on when it was asked for). From the phone: taps, a list phone_log.py read off ntfy."""
+    import dailies as DL
+    import phone_log as PL
+    if is_taps(cmd):
+        taps = [t for t in cmd["taps"] if isinstance(t, dict) and t.get("id") and isinstance(t.get("t"), int)]
+        res = PL.apply(save, taps, now)
+        if not res["new"]:
+            raise Rejected("already counted")
+        return {"summary": "logged from the phone: " + (PL.summary(res, PL.day_of(save, now)) or "nothing new"),
+                "old": {}, "phone": True}
+    d = date.fromisoformat(str(cmd["date"])) if cmd.get("date") else PL.day_of(save, at)
+    if d > at.astimezone(tz).date():
+        raise Rejected("that day hasn't started yet")
+    if d.isoformat() <= (save.get("habits_settled") or ""):
+        raise Rejected(f"{d:%a %b %d} is already closed (settled), so its dailies can't change")
+    ref = str(cmd.get("daily") or "").strip().lower()
+    on = [h for h in DL.habits(save) if DL.active_on(h, d)]
+    hit = [h for h in on if h["id"] == ref] or [h for h in on if ref and ref in h["name"].lower()]
+    if len(hit) != 1:
+        raise Rejected(f"{len(hit)} dailies match {ref!r} on {d:%a %b %d}: " + ", ".join(f"{h['id']} {h['name']}" for h in on))
+    h, have = hit[0], DL.count(save, hit[0]["id"], d)
+    n = DL.put(save, h["id"], d, _int(cmd, "set", 0, 60) if cmd.get("set") is not None
+               else have + (_int(cmd, "add", -60, 60) if cmd.get("add") is not None else 1))
+    back = DL.unclaim(save, h["id"], d, lambda s, delta, why: _ledger(s, delta, why, now)) \
+        if n < h["target"] and DL.claimed(save, h["id"], d) else 0
+    return {"summary": f"{h['name']} {n}/{h['target']} for {d:%a %b %d} (was {have})"
+                       + (f" · claim undone, −{back} coins" if back else ""), "old": {"count": have}}
+
+
 def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
     """Apply one command to `save` in place. Returns {"ok", "summary", "changed": [...], "old": {...}}.
     Raises Rejected (with a reason) if it can't be applied; apply_batch then puts the save back as it was."""
@@ -481,6 +518,10 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
         return out
     if op == "note":
         out["summary"] = f"noted: {note}"
+        return out
+
+    if op == "daily_log":
+        out.update(_daily_log(save, cmd, now, at, tz))
         return out
 
     if op == "commit_list":
@@ -813,6 +854,22 @@ def apply_one(save: dict, cmd: dict, now: datetime, tz) -> dict:
     raise Rejected(f"{op} not handled")
 
 
+def file_taps(n: Notion, parent: str, save: dict, topic: str | None, now: datetime) -> int:
+    """📲 The nagger's part of logging from the phone: put taps ntfy still holds (it forgets them after 12 h) on the
+    Admin page as one command, unless the save or a waiting command already has them. Returns how many were filed."""
+    import phone_log as PL
+    taps = PL.unseen(save, PL.read(topic))
+    if not taps:
+        return 0
+    page = ensure_page(n, parent)
+    waiting = {t.get("id") for c in read_page(n, page)["commands"] if c.get("state") == "queued" and is_taps(c)
+               for t in c["taps"] if isinstance(t, dict)}
+    taps = [t for t in taps if t["id"] not in waiting]
+    if taps:
+        enqueue(n, page, [PL.command(taps)], "phone", now)
+    return len(taps)
+
+
 def apply_batch(save: dict, cmds: list[dict], now: datetime, tz, by: str, early: bool = False) -> list[dict]:
     """Apply queued commands in order. Each one is all-or-nothing (a rejected command leaves the save as it was).
     Returns one result per command it dealt with; skips ids the save says were already applied. A command whose photo
@@ -839,7 +896,8 @@ def apply_batch(save: dict, cmds: list[dict], now: datetime, tz, by: str, early:
             r = apply_one(save, c, now, tz)
             state_ = "read" if r["op"] in READ_ONLY else "applied"
             results.append({"id": cid, "state": state_, "summary": r["summary"], "old": r.get("old") or {},
-                            "changed": r.get("changed") or [], "by": by, "at": now.isoformat(), "block": c.get("block")})
+                            "changed": r.get("changed") or [], "by": by, "at": now.isoformat(), "block": c.get("block"),
+                            **({"phone": True} if r.get("phone") else {})})
             if state_ == "applied":
                 save["admin_done"].append(cid)
                 del save["admin_done"][:-DONE_KEEP]
@@ -852,7 +910,8 @@ def apply_batch(save: dict, cmds: list[dict], now: datetime, tz, by: str, early:
             results.append({"id": cid, "state": "rejected", "summary": f"{type(e).__name__}: {e}"[:600], "by": by,
                             "at": now.isoformat(), "block": c.get("block")})
     log = save.setdefault("admin_log", [])
-    log.extend({k: r[k] for k in ("id", "state", "summary", "by", "at")} for r in results if not r.get("again"))
+    log.extend({k: r[k] for k in ("id", "state", "summary", "by", "at")} for r in results
+               if not r.get("again") and not r.get("phone"))
     del log[:-50]
     return results
 
@@ -1110,7 +1169,9 @@ def record(n: Notion, cmd: dict, result: dict) -> None:
 def prune(n: Notion, info: dict) -> int:
     done = [c for c in info["commands"] if c.get("state") != "queued"]
     gone = 0
-    for c in done[:-KEEP_LOG]:
+    taps = [c for c in done if is_taps(c)]
+    done = [c for c in done if not is_taps(c)]
+    for c in taps[:-KEEP_TAPS] + done[:-KEEP_LOG]:
         try:
             n.req("DELETE", f"/blocks/{c['block']}")
             gone += 1
@@ -1207,7 +1268,8 @@ def process_outside(n: Notion, parent: str, ids: dict, save: dict, now: datetime
         return rep
     import backups as BK
     try:
-        BK.snapshot(n, parent, json.dumps(save, default=str), f"before admin ({len(queued)} command(s))", now)
+        if not all(is_taps(c) for c in queued):  # glasses of water don't push the daily backups off the shelf
+            BK.snapshot(n, parent, json.dumps(save, default=str), f"before admin ({len(queued)} command(s))", now)
     except Exception as e:  # noqa: BLE001 — no backup, no write
         rep["error"] = f"backup failed, nothing applied: {e}"
         return rep

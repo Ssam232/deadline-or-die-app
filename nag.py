@@ -354,6 +354,13 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
                 save["journal"][k]["pm"].pop("notion_sig", None)
         save_json(n, ids["save_page"], save, budget=45)  # same rev: the app's own newer copy still wins  # leftover blocks are ignored on load; next run tidies more
         print(f"::notice title=save repair::removed nested journal signatures from {len(bad)} day(s)")
+    try:  # 📲 dailies logged from notifications: onto the Admin page, where they outlive ntfy's 12 hours
+        import admin as ADM
+        n_taps = ADM.file_taps(n, parent, save, topic, now) if save else 0
+        if n_taps:
+            print(f"::notice title=phone log::{n_taps} tap(s) filed")
+    except Exception as e_:  # noqa: BLE001 — logging from the phone never stops the nags
+        print(f"::notice title=phone log::failed ({type(e_).__name__})")
     admin_rep = None
     try:  # 🛠️ changes queued from chat: applied here only when the app has been quiet (else the app does it)
         import admin as ADM
