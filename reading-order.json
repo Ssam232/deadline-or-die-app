@@ -31,113 +31,273 @@
  },
  {
   "code": "A07",
-  "doi": "10.2174/011573403x330739241216185852",
-  "title": "Dyspnea and Heart Failure: The Role of the Diaphragm"
+  "doi": "10.1152/japplphysiol.00262.2020",
+  "title": "Impact of experimental obesity on diaphragm structure, function, and bioenergetics"
+ },
+ {
+  "code": "A08",
+  "doi": "10.1139/apnm-2021-0238",
+  "title": "Contractility of permeabilized rat vastus intermedius muscle fibres following high-fat, high-sucrose diet consumption"
+ },
+ {
+  "code": "A09",
+  "doi": "10.1152/ajpendo.00500.2006",
+  "title": "Artificial selection for high-capacity endurance running is protective against high-fat diet-induced insulin resistance"
+ },
+ {
+  "code": "A10",
+  "doi": "10.1249/mss.0000000000001101",
+  "title": "Voluntary Running Attenuates Metabolic Dysfunction in Ovariectomized Low-Fit Rats"
+ },
+ {
+  "code": "A11",
+  "doi": "10.1152/ajpcell.00430.2019",
+  "title": "Rats genetically selected for low and high aerobic capacity exhibit altered soleus muscle myofilament functions"
+ },
+ {
+  "code": "A12",
+  "doi": "10.1152/ajpregu.00447.2014",
+  "title": "Respiratory muscle weakness in the Zucker diabetic fatty rat"
+ },
+ {
+  "code": "A13",
+  "doi": "10.1111/j.1440-1681.1995.tb02035.x",
+  "title": "Endurance training effects on the contractile activation characteristics of single muscle fibres from the rat diaphragm"
+ },
+ {
+  "code": "A14",
+  "doi": "10.3389/fphys.2020.00907",
+  "title": "Training Induced Changes to Skeletal Muscle Passive Properties Are Evident in Both Single Fibers and Fiber Bundles in the Rat Hindlimb"
+ },
+ {
+  "code": "A15",
+  "doi": "10.3389/fcell.2020.00009",
+  "title": "Role of Metabolic Stress and Exercise in Regulating Fibro/Adipogenic Progenitors"
+ },
+ {
+  "code": "A16",
+  "doi": "10.1152/physiolgenomics.2001.5.1.45",
+  "title": "Artificial selection for intrinsic aerobic endurance running capacity in rats"
+ },
+ {
+  "code": "A17",
+  "doi": "10.1002/cph4.70029",
+  "title": "The Impact of Exercise Capacity on Complex Neuromuscular Adaptations: A Narrative Review Based on a Rat Model System Selectively Bred for Low and High Response to Training"
+ },
+ {
+  "code": "A18",
+  "doi": "10.1126/science.1108177",
+  "title": "Cardiovascular Risk Factors Emerge After Artificial Selection for Low Aerobic Capacity"
  },
  {
   "code": "B01",
-  "doi": "10.1038/srep37278",
-  "title": "A High-Fat High-Sucrose Diet Rapidly Alters Muscle Integrity, Inflammation and Gut Microbiota in Male Rats"
- },
- {
-  "code": "B02",
-  "doi": "10.1002/jor.23230",
-  "title": "High‐fat high‐sucrose diet leads to dynamic structural and inflammatory alterations in the rat vastus lateralis muscle"
- },
- {
-  "code": "B03",
-  "doi": "10.14814/phy2.13270",
-  "title": "Acute and chronic changes in rat soleus muscle after high-fat high-sucrose diet"
- },
- {
-  "code": "B04",
-  "doi": "10.1161/circresaha.111.253807",
-  "title": "Intrinsic Aerobic Capacity Sets a Divide for Aging and Longevity"
- },
- {
-  "code": "B05",
-  "doi": "10.1210/en.2019-00118",
-  "title": "Intrinsic High Aerobic Capacity in Male Rats Protects Against Diet-Induced Insulin Resistance"
- },
- {
-  "code": "B06",
-  "doi": "10.1016/j.yhbeh.2010.03.013",
-  "title": "Spontaneous activity, economy of activity, and resistance to diet-induced obesity in rats bred for high intrinsic aerobic capacity."
- },
- {
-  "code": "B07",
-  "doi": "10.1113/ep090332",
-  "title": "Cardiac and respiratory muscle responses to dietary N ‐acetylcysteine in rats consuming a high‐saturated fat, high‐sucrose diet"
- },
- {
-  "code": "B08",
-  "doi": "10.3390/jfmk10020113",
-  "title": "Skeletal Muscle Composition and the Effects of Exercise and/or Prebiotic Fiber in Preventing Diet Related Morbidities"
- },
- {
-  "code": "B09",
   "doi": "10.1161/jaha.117.006416",
   "title": "Exercise Training Reveals Inflexibility of the Diaphragm in an Animal Model of Patients With Obesity‐Driven Heart Failure With a Preserved Ejection Fraction"
  },
  {
-  "code": "C01",
-  "doi": "10.1038/s41598-023-38487-x",
-  "title": "Alterations in skeletal muscle morphology and mechanics in juvenile male Sprague Dawley rats exposed to a high-fat high-sucrose diet"
+  "code": "B02",
+  "doi": "10.1113/ep090332",
+  "title": "Cardiac and respiratory muscle responses to dietary N ‐acetylcysteine in rats consuming a high‐saturated fat, high‐sucrose diet"
  },
  {
-  "code": "C02",
-  "doi": "10.3390/nu11030505",
-  "title": "Does Dietary-Induced Obesity in Old Age Impair the Contractile Performance of Isolated Mouse Soleus, Extensor Digitorum Longus and Diaphragm Skeletal Muscles?"
- },
- {
-  "code": "C03",
-  "doi": "10.1038/ncb2015",
-  "title": "Muscle injury activates resident fibro/adipogenic progenitors that facilitate myogenesis"
- },
- {
-  "code": "C04",
-  "doi": "10.1038/ncb2014",
-  "title": "Mesenchymal progenitors distinct from satellite cells contribute to ectopic fat cell formation in skeletal muscle"
- },
- {
-  "code": "C05",
+  "code": "B03",
   "doi": "10.1172/jci.insight.175047",
   "title": "Thrombospondin-1 promotes fibro-adipogenic stromal expansion and contractile dysfunction of the diaphragm in obesity."
  },
  {
-  "code": "C06",
-  "doi": "10.1113/jp291056",
-  "title": "Caloric restriction and aerobic exercise differentially counteract muscle–tendon dysfunction following diet‐induced obesity in C57BL/6J mice"
+  "code": "B04",
+  "doi": "10.1590/s0102-865020170101",
+  "title": "Effects of duodenal-jejunal bypass on structure of diaphragm in western diet obese rats"
  },
  {
-  "code": "C07",
-  "doi": "10.1016/j.bbrc.2023.09.089",
-  "title": "Relationship of cardiac remodeling and perfusion alteration with hepatic lipid metabolism in a prediabetic high fat high sucrose diet female rat model."
+  "code": "B05",
+  "doi": "10.1152/jappl.1994.77.5.2250",
+  "title": "Histochemical and mechanical properties of diaphragm muscle in morbidly obese Zucker rats"
  },
  {
-  "code": "C08",
+  "code": "B06",
+  "doi": "10.1152/japplphysiol.00797.2014",
+  "title": "Role of intrinsic aerobic capacity and ventilator-induced diaphragm dysfunction"
+ },
+ {
+  "code": "B07",
+  "doi": "10.1139/h09-139",
+  "title": "Skeletal muscle mitochondrial and metabolic responses to a high-fat diet in female rats bred for high and low aerobic capacity"
+ },
+ {
+  "code": "B08",
+  "doi": "10.1152/ajpregu.00338.2010",
+  "title": "Exercise training reverses impaired skeletal muscle metabolism induced by artificial selection for low aerobic capacity"
+ },
+ {
+  "code": "B09",
+  "doi": "10.1097/00005768-199911000-00017",
+  "title": "Endurance training reduces the rate of diaphragm fatigue in vitro"
+ },
+ {
+  "code": "B10",
+  "doi": "10.1139/apnm-2020-0275",
+  "title": "Mechanical function of cardiac fibre bundles is partly protected by exercise in response to diet-induced obesity in rats"
+ },
+ {
+  "code": "B11",
+  "doi": "10.1139/apnm-2019-0726",
+  "title": "Mechanical adaptations of skinned cardiac muscle in response to dietary-induced obesity during adolescence in rats"
+ },
+ {
+  "code": "B12",
+  "doi": "10.1038/srep37278",
+  "title": "A High-Fat High-Sucrose Diet Rapidly Alters Muscle Integrity, Inflammation and Gut Microbiota in Male Rats"
+ },
+ {
+  "code": "B13",
+  "doi": "10.1002/jor.23230",
+  "title": "High‐fat high‐sucrose diet leads to dynamic structural and inflammatory alterations in the rat vastus lateralis muscle"
+ },
+ {
+  "code": "B14",
+  "doi": "10.14814/phy2.13270",
+  "title": "Acute and chronic changes in rat soleus muscle after high-fat high-sucrose diet"
+ },
+ {
+  "code": "B15",
+  "doi": "10.1038/s41598-023-38487-x",
+  "title": "Alterations in skeletal muscle morphology and mechanics in juvenile male Sprague Dawley rats exposed to a high-fat high-sucrose diet"
+ },
+ {
+  "code": "B16",
+  "doi": "10.1152/jappl.2000.89.2.695",
+  "title": "Maximum specific force depends on myosin heavy chain content in rat diaphragm muscle fibers"
+ },
+ {
+  "code": "B17",
+  "doi": "10.1152/jappl.1999.87.5.1894",
+  "title": "Force-calcium relationship depends on myosin heavy chain and troponin isoforms in rat diaphragm muscle fibers"
+ },
+ {
+  "code": "B18",
+  "doi": "10.1210/en.2019-00118",
+  "title": "Intrinsic High Aerobic Capacity in Male Rats Protects Against Diet-Induced Insulin Resistance"
+ },
+ {
+  "code": "B19",
+  "doi": "10.3390/jfmk10020113",
+  "title": "Skeletal Muscle Composition and the Effects of Exercise and/or Prebiotic Fiber in Preventing Diet Related Morbidities"
+ },
+ {
+  "code": "B20",
+  "doi": "10.1152/ajpheart.01027.2011",
+  "title": "Overweight female rats selectively breed for low aerobic capacity exhibit increased myocardial fibrosis and diastolic dysfunction"
+ },
+ {
+  "code": "B21",
+  "doi": "10.1152/japplphysiol.01614.2005",
+  "title": "Passive properties of the diaphragm in COPD"
+ },
+ {
+  "code": "B22",
+  "doi": "10.1016/j.mbplus.2023.100131",
+  "title": "The extracellular matrix of dystrophic mouse diaphragm accounts for the majority of its passive stiffness and is resistant to collagenase digestion"
+ },
+ {
+  "code": "B23",
+  "doi": "10.1152/ajpcell.00383.2013",
+  "title": "Collagen content does not alter the passive mechanical properties of fibrotic skeletal muscle in mdx mice"
+ },
+ {
+  "code": "B24",
+  "doi": "10.1016/j.cyto.2015.01.013",
+  "title": "The effects of high fat diet and moderate exercise on TGFβ1 and collagen deposition in mouse skeletal muscle"
+ },
+ {
+  "code": "B25",
+  "doi": "10.3390/nu15204438",
+  "title": "Sex Differences in the Skeletal Muscle Response to a High Fat, High Sucrose Diet in Rats"
+ },
+ {
+  "code": "B26",
+  "doi": "10.1038/s41598-024-85084-7",
+  "title": "Sex-specific response of intramuscular fat to diet-induced obesity in rats"
+ },
+ {
+  "code": "B27",
+  "doi": "10.1152/japplphysiol.00556.2002",
+  "title": "Selected Contribution: Skeletal muscle capillarity and enzyme activity in rats selectively bred for running endurance"
+ },
+ {
+  "code": "B28",
+  "doi": "10.1161/circresaha.111.253807",
+  "title": "Intrinsic Aerobic Capacity Sets a Divide for Aging and Longevity"
+ },
+ {
+  "code": "B29",
+  "doi": "10.1152/japplphysiol.00836.2016",
+  "title": "The effect of obesity on the contractile performance of isolated mouse soleus, EDL, and diaphragm muscles"
+ },
+ {
+  "code": "B30",
+  "doi": "10.1007/s00421-018-4017-6",
+  "title": "Investigating a dose–response relationship between high-fat diet consumption and the contractile performance of isolated mouse soleus, EDL and diaphragm muscles"
+ },
+ {
+  "code": "C01",
   "doi": "10.1152/jappl.1996.81.3.1347",
   "title": "Effects of aging and obesity on respiratory muscle phenotype in Zucker rats"
  },
  {
+  "code": "C02",
+  "doi": "10.1371/journal.pone.0174043",
+  "title": "Diaphragmatic function is enhanced in fatty and diabetic fatty rats"
+ },
+ {
+  "code": "C03",
+  "doi": "10.1002/oby.23809",
+  "title": "ER stress aggravates diaphragm weakness through activating PERK / JNK signaling in obesity hypoventilation syndrome"
+ },
+ {
+  "code": "C04",
+  "doi": "10.1242/jeb.217117",
+  "title": "The impact of a high-fat diet in mice is dependent on duration and age, and differs between muscles"
+ },
+ {
+  "code": "C05",
+  "doi": "10.3390/nu11030505",
+  "title": "Does Dietary-Induced Obesity in Old Age Impair the Contractile Performance of Isolated Mouse Soleus, Extensor Digitorum Longus and Diaphragm Skeletal Muscles?"
+ },
+ {
+  "code": "C06",
+  "doi": "10.1038/ncb2014",
+  "title": "Mesenchymal progenitors distinct from satellite cells contribute to ectopic fat cell formation in skeletal muscle"
+ },
+ {
+  "code": "C07",
+  "doi": "10.1038/ncb2015",
+  "title": "Muscle injury activates resident fibro/adipogenic progenitors that facilitate myogenesis"
+ },
+ {
+  "code": "C08",
+  "doi": "10.1016/j.mam.2024.101277",
+  "title": "Fibro-adipogenic progenitors in physiological adipogenesis and intermuscular adipose tissue remodeling"
+ },
+ {
   "code": "C09",
-  "doi": "10.3389/fphys.2019.01335",
-  "title": "Diaphragm Involvement in Heart Failure: Mere Consequence of Hypoperfusion or Mediated by HF-Related Pro-inflammatory Cytokine Storms?"
+  "doi": "10.1113/jp279595",
+  "title": "Infiltration of intramuscular adipose tissue impairs skeletal muscle contraction"
  },
  {
   "code": "C10",
-  "doi": "10.1152/ajpheart.00085.2007",
-  "title": "Diaphragm single-fiber weakness and loss of myosin in congestive heart failure rats"
+  "doi": "10.1016/j.matbio.2022.08.006",
+  "title": "Obesity impairs skeletal muscle repair through NID-1 mediated extracellular matrix remodeling by mesenchymal progenitors"
  },
  {
   "code": "C11",
-  "doi": "10.1016/j.ijcard.2008.12.042",
-  "title": "Heart failure decreases passive tension generation of rat diaphragm fibers"
+  "doi": "10.1113/jp288331",
+  "title": "Shared and distinct adaptations to early‐life exercise training based on inborn fitness"
  },
  {
   "code": "C12",
-  "doi": "10.1002/ejhf.73",
-  "title": "Diaphragm Dysfunction in Heart Failure is Accompanied by Increases in Neutral Sphingomyelinase Activity and Ceramide Content"
+  "doi": "10.1371/journal.pone.0048345",
+  "title": "Rats Bred for Low Aerobic Capacity Become Promptly Fatigued and Have Slow Metabolic Recovery after Stimulated, Maximal Muscle Contractions"
  },
  {
   "code": "C13",
@@ -151,43 +311,43 @@
  },
  {
   "code": "C15",
-  "doi": "10.1371/journal.pone.0232399",
-  "title": "Both male and female obese ZSF1 rats develop cardiac dysfunction in obesity-induced heart failure with preserved ejection fraction"
+  "doi": "10.1016/j.yhbeh.2010.03.013",
+  "title": "Spontaneous activity, economy of activity, and resistance to diet-induced obesity in rats bred for high intrinsic aerobic capacity."
  },
  {
   "code": "C16",
-  "doi": "10.1113/jp280899",
-  "title": "Abnormal skeletal muscle blood flow, contractile mechanics and fibre morphology in a rat model of obese-HFpEF."
+  "doi": "10.1152/ajplung.00288.2010",
+  "title": "Titin-based mechanosensing and signaling: role in diaphragm atrophy during unloading?"
  },
  {
   "code": "C17",
+  "doi": "10.1016/j.ijcard.2008.12.042",
+  "title": "Heart failure decreases passive tension generation of rat diaphragm fibers"
+ },
+ {
+  "code": "C18",
+  "doi": "10.3390/ijms23168858",
+  "title": "Contributions of Titin and Collagen to Passive Stress in Muscles from mdm Mice with a Small Deletion in Titin’s Molecular Spring"
+ },
+ {
+  "code": "C19",
+  "doi": "10.1002/mus.24998",
+  "title": "Increased collagen cross‐linking is a signature of dystrophin‐deficient muscle"
+ },
+ {
+  "code": "C20",
   "doi": "10.3390/ijms25126618",
   "title": "Modulation of Titin and Contraction-Regulating Proteins in a Rat Model of Heart Failure with Preserved Ejection Fraction: Limb vs. Diaphragmatic Muscle."
  },
  {
-  "code": "C18",
-  "doi": "10.1371/journal.pone.0011494",
-  "title": "Upregulation of PPARβ/δ Is Associated with Structural and Functional Changes in the Type I Diabetes Rat Diaphragm"
- },
- {
-  "code": "C19",
-  "doi": "10.1152/japplphysiol.00797.2014",
-  "title": "Role of intrinsic aerobic capacity and ventilator-induced diaphragm dysfunction"
- },
- {
-  "code": "C20",
-  "doi": "10.1371/journal.pone.0006117",
-  "title": "Artificial Selection for Whole Animal Low Intrinsic Aerobic Capacity Co-Segregates with Hypoxia-Induced Cardiac Pump Failure"
- },
- {
   "code": "C21",
-  "doi": "10.3389/fcvm.2021.751864",
-  "title": "Influence of Intrinsic Aerobic Exercise Capacity and Sex on Cardiac Injury Following Acute Myocardial Ischemia and Reperfusion"
+  "doi": "10.1113/jp291056",
+  "title": "Caloric restriction and aerobic exercise differentially counteract muscle–tendon dysfunction following diet‐induced obesity in C57BL/6J mice"
  },
  {
   "code": "C22",
-  "doi": "10.1042/bsr20201707",
-  "title": "A 12-week aerobic exercise intervention results in improved metabolic function and lower adipose tissue and ectopic fat in high-fat diet fed rats."
+  "doi": "10.1016/j.nut.2018.11.031",
+  "title": "Combined exercise and calorie restriction therapies restore contractile and mitochondrial functions in skeletal muscle of obese–insulin resistant rats"
  },
  {
   "code": "C23",
@@ -196,13 +356,13 @@
  },
  {
   "code": "C24",
-  "doi": "10.1113/ep092015",
-  "title": "High‐intensity interval training improves cardiomyocyte contractile function and myofilament sensitivity to intracellular Ca 2+ in obese rats"
+  "doi": "10.3389/fendo.2026.1817173",
+  "title": "Differential effects of aerobic, resistance, and combined exercise on skeletal muscle function in high-fat diet–induced obese mice: integration of gut microbiota and metabolomics"
  },
  {
   "code": "C25",
-  "doi": "10.1002/jor.70299",
-  "title": "Variation in Intrinsic Aerobic Capacity Reveals Distinct Differences in the Maintenance of Rat Knee Joint Integrity"
+  "doi": "10.3389/fphys.2018.01327",
+  "title": "Altered Lipid Metabolism Impairs Skeletal Muscle Force in Young Rats Submitted to a Short-Term High-Fat Diet"
  },
  {
   "code": "C26",
@@ -216,13 +376,13 @@
  },
  {
   "code": "C28",
-  "doi": "10.1177/19476035231193090",
-  "title": "Aerobic and Resistance Training Attenuate Differently Knee Joint Damage Caused by a High-Fat–High-Sucrose Diet in a Rat Model"
+  "doi": "10.1371/journal.pone.0171007",
+  "title": "Global Proteome Changes in the Rat Diaphragm Induced by Endurance Exercise Training"
  },
  {
   "code": "C29",
-  "doi": "10.1113/ep087558",
-  "title": "Impact of sarcopenia on diaphragm muscle fatigue"
+  "doi": "10.1152/jappl.1992.73.4.1282",
+  "title": "Myosin heavy chain composition in the rat diaphragm: effect of age and exercise training"
  },
  {
   "code": "C30",
@@ -235,29 +395,139 @@
   "title": "The role of fibrosis in Duchenne muscular dystrophy."
  },
  {
-  "code": "D01",
-  "doi": "",
-  "title": "Measuring isometric force of isolated mouse muscles in vitro"
+  "code": "C32",
+  "doi": "10.3389/fphys.2022.1003073",
+  "title": "Voluntary wheel exercise training affects locomotor muscle, but not the diaphragm in the rat"
  },
  {
-  "code": "D02",
+  "code": "C33",
   "doi": "10.1038/s41598-019-55704-8",
   "title": "An improved method for studying mouse diaphragm function"
  },
  {
+  "code": "C34",
+  "doi": "10.1152/jappl.1994.77.1.481",
+  "title": "Contractile properties of the developing diaphragm correlate with myosin heavy chain phenotype"
+ },
+ {
+  "code": "C35",
+  "doi": "10.1093/gerona/glv169",
+  "title": "Intramyocellular Lipid and Impaired Myofiber Contraction in Normal Weight and Obese Older Adults"
+ },
+ {
+  "code": "C36",
+  "doi": "10.1152/jappl.1992.73.2.506",
+  "title": "Regional differences in myosin heavy chain isoforms and enzyme activities of the rat diaphragm"
+ },
+ {
+  "code": "C37",
+  "doi": "",
+  "title": "Measuring isometric force of isolated mouse muscles in vitro"
+ },
+ {
+  "code": "C38",
+  "doi": "10.2174/011573403x330739241216185852",
+  "title": "Dyspnea and Heart Failure: The Role of the Diaphragm"
+ },
+ {
+  "code": "C39",
+  "doi": "10.3389/fphys.2019.01335",
+  "title": "Diaphragm Involvement in Heart Failure: Mere Consequence of Hypoperfusion or Mediated by HF-Related Pro-inflammatory Cytokine Storms?"
+ },
+ {
+  "code": "C40",
+  "doi": "10.1152/ajpheart.00085.2007",
+  "title": "Diaphragm single-fiber weakness and loss of myosin in congestive heart failure rats"
+ },
+ {
+  "code": "C41",
+  "doi": "10.1002/ejhf.73",
+  "title": "Diaphragm Dysfunction in Heart Failure is Accompanied by Increases in Neutral Sphingomyelinase Activity and Ceramide Content"
+ },
+ {
+  "code": "C42",
+  "doi": "10.1113/jp280899",
+  "title": "Abnormal skeletal muscle blood flow, contractile mechanics and fibre morphology in a rat model of obese-HFpEF."
+ },
+ {
+  "code": "C43",
+  "doi": "10.1371/journal.pone.0011494",
+  "title": "Upregulation of PPARβ/δ Is Associated with Structural and Functional Changes in the Type I Diabetes Rat Diaphragm"
+ },
+ {
+  "code": "C44",
+  "doi": "10.1152/jappl.1997.82.5.1573",
+  "title": "Respiratory muscle work compromises leg blood flow during maximal exercise"
+ },
+ {
+  "code": "C45",
+  "doi": "10.1152/japplphysiol.00189.2018",
+  "title": "Competition for blood flow distribution between respiratory and locomotor muscles: implications for muscle fatigue"
+ },
+ {
+  "code": "C46",
+  "doi": "10.1186/s12887-025-06226-y",
+  "title": "The relationship between child overweight/obesity and respiratory muscle strength and lung function considering sex, age, and maturity offset status"
+ },
+ {
+  "code": "C47",
+  "doi": "10.1590/0103-0582201432210313",
+  "title": "Assessment of respiratory muscle strength in children according to the classification of body mass index"
+ },
+ {
+  "code": "C48",
+  "doi": "10.1016/j.resp.2024.104267",
+  "title": "Obesity-related reduced spirometry and altered breathing pattern are associated with mechanical disadvantage of the diaphragm"
+ },
+ {
+  "code": "C49",
+  "doi": "10.1111/j.1440-1843.2011.02124.x",
+  "title": "Work of breathing and respiratory drive in obesity"
+ },
+ {
+  "code": "C50",
+  "doi": "10.1113/ep092015",
+  "title": "High‐intensity interval training improves cardiomyocyte contractile function and myofilament sensitivity to intracellular Ca 2+ in obese rats"
+ },
+ {
+  "code": "C51",
+  "doi": "10.1016/j.bbrc.2023.09.089",
+  "title": "Relationship of cardiac remodeling and perfusion alteration with hepatic lipid metabolism in a prediabetic high fat high sucrose diet female rat model."
+ },
+ {
+  "code": "C52",
+  "doi": "10.1177/19476035231193090",
+  "title": "Aerobic and Resistance Training Attenuate Differently Knee Joint Damage Caused by a High-Fat–High-Sucrose Diet in a Rat Model"
+ },
+ {
+  "code": "C53",
+  "doi": "10.1002/jor.70299",
+  "title": "Variation in Intrinsic Aerobic Capacity Reveals Distinct Differences in the Maintenance of Rat Knee Joint Integrity"
+ },
+ {
+  "code": "D01",
+  "doi": "10.1152/japplphysiol.00317.2015",
+  "title": "Exercise training causes differential changes in gene expression in diaphragm arteries and 2A arterioles of obese rats"
+ },
+ {
+  "code": "D02",
+  "doi": "10.7717/peerj.605",
+  "title": "Effect of obesity and exercise on the expression of the novel myokines, Myonectin and Fibronectin type III domain containing 5"
+ },
+ {
   "code": "D03",
-  "doi": "10.3390/ijms22168526",
-  "title": "Effect of Active Lengthening and Shortening on Small-Angle X-ray Reflections in Skinned Skeletal Muscle Fibres"
+  "doi": "10.1152/jappl.1997.83.4.1405",
+  "title": "Respiratory muscle reserve in rats during heavy exercise"
  },
  {
   "code": "D04",
-  "doi": "10.1161/circulationaha.109.860171",
-  "title": "Cardiac Titin"
+  "doi": "10.1152/ajplung.00064.2015",
+  "title": "Functional impact of diaphragm muscle sarcopenia in both male and female mice"
  },
  {
   "code": "D05",
-  "doi": "10.1073/pnas.2209441119",
-  "title": "Titin force in muscle cells alters lattice order, thick and thin filament protein formation"
+  "doi": "10.1113/ep087558",
+  "title": "Impact of sarcopenia on diaphragm muscle fatigue"
  },
  {
   "code": "D06",
@@ -288,5 +558,40 @@
   "code": "D11",
   "doi": "10.1186/s12890-026-04390-0",
   "title": "Prevalence of Chronic Obstructive Pulmonary Disease (COPD) in Sri Lankan adults: results of a cross sectional study"
+ },
+ {
+  "code": "D12",
+  "doi": "10.1371/journal.pone.0232399",
+  "title": "Both male and female obese ZSF1 rats develop cardiac dysfunction in obesity-induced heart failure with preserved ejection fraction"
+ },
+ {
+  "code": "D13",
+  "doi": "10.1371/journal.pone.0006117",
+  "title": "Artificial Selection for Whole Animal Low Intrinsic Aerobic Capacity Co-Segregates with Hypoxia-Induced Cardiac Pump Failure"
+ },
+ {
+  "code": "D14",
+  "doi": "10.3389/fcvm.2021.751864",
+  "title": "Influence of Intrinsic Aerobic Exercise Capacity and Sex on Cardiac Injury Following Acute Myocardial Ischemia and Reperfusion"
+ },
+ {
+  "code": "D15",
+  "doi": "10.1042/bsr20201707",
+  "title": "A 12-week aerobic exercise intervention results in improved metabolic function and lower adipose tissue and ectopic fat in high-fat diet fed rats."
+ },
+ {
+  "code": "D16",
+  "doi": "10.3390/ijms22168526",
+  "title": "Effect of Active Lengthening and Shortening on Small-Angle X-ray Reflections in Skinned Skeletal Muscle Fibres"
+ },
+ {
+  "code": "D17",
+  "doi": "10.1161/circulationaha.109.860171",
+  "title": "Cardiac Titin"
+ },
+ {
+  "code": "D18",
+  "doi": "10.1073/pnas.2209441119",
+  "title": "Titin force in muscle cells alters lattice order, thick and thin filament protein formation"
  }
 ]
