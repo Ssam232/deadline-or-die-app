@@ -20,6 +20,7 @@ import daily
 import journal as J
 import pomo as PM
 import nudges as NU
+import phone_log as PL
 import prayers as PR
 import voice as V
 from notify import SERVER
@@ -78,10 +79,11 @@ TO = {"q": "mission", "qb": "mission", "qw": "mission", "z": "mission", "sl": "m
       "timer": "timer", "ch": "timer"}
 
 
-def _alarm(key, at, title, msg, prio, tags, wanted, go=None):
-    """go=(task id or 'new', minutes) adds a ▶️ Start button that opens the app with that timer running."""
+def _alarm(key, at, title, msg, prio, tags, wanted, go=None, log=None):
+    """go=(task id or 'new', minutes) adds a ▶️ Start button that opens the app with that timer running.
+    log=[(label, line), …] adds buttons that log a daily right from the push (phone_log.py)."""
     return {"seq": _seq(*key), "at": at, "title": title, "message": msg, "priority": prio, "tags": tags,
-            "wanted": bool(wanted), "go": go, "to": TO.get(key[0]), "k": key[0],
+            "wanted": bool(wanted), "go": go, "log": log or [], "to": TO.get(key[0]), "k": key[0],
             "stage": key[3] if key[0] == "task" and len(key) > 3 else None}
 
 
@@ -102,10 +104,11 @@ def _prayers(save: dict, d: date, now: datetime) -> list[dict]:
             if mins is None:
                 msg = f"Window closes {_hm(w['end'])}. Prayer {w['i'] + 1} of {h['target']} today."
             elif mins == 0:
-                msg = "It slipped. If you did pray, log it in the app so the streak math is right."
+                msg = "It slipped. If you did pray, log it here or in the app so the streak math is right."
             else:
-                msg = f"Not logged yet (prayer {w['i'] + 1} of {h['target']}). Pray now, then tap +1."
-            out.append(_alarm(("pr", d, n, mins), at, title.format(n=n), msg, prio, ["mosque"], count <= w["i"]))
+                msg = f"Not logged yet (prayer {w['i'] + 1} of {h['target']}). Pray now, then press and hold to log it."
+            out.append(_alarm(("pr", d, n, mins), at, title.format(n=n), msg, prio, ["mosque"], count <= w["i"],
+                              log=[("🕌 Prayed", PL.line(h["id"], "+1", d, f"pr-{n}"))]))  # once per prayer, any stage
     return out
 
 
@@ -124,10 +127,35 @@ def _daily_reminders(save: dict, d: date, now: datetime) -> list[dict]:
             at = datetime.combine(d, datetime.min.time(), now.tzinfo).replace(hour=hh, minute=mm)
             k = min(i + 1, n)
             last = i == len(times) - 1
-            msg = (("Last one for today — " if last else "") + f"#{k} of {n} should be done by now. Tap +1 when it is."
-                   if n > 1 else "Not done yet today. Tap +1 when it is.")
+            msg = (("Last one for today — " if last else "") + f"#{k} of {n} should be done by now. Press and hold to log it."
+                   if n > 1 else "Not done yet today. Press and hold to log it when it is.")
             out.append(_alarm(("rem", h["id"], d, hm), at, h["name"], msg, 3 if last else 2, ["bell"],  # 🤫 quiet
-                              not rest and count < k))
+                              not rest and count < k,
+                              log=[(f"{PL.emoji(h)} +1" if n > 1 else f"{PL.emoji(h)} Done",
+                                    PL.line(h["id"], "+1", d, "r" + hm.replace(":", "")))]))
+    return out
+
+
+def _last_calls(save: dict, d: date, now: datetime) -> list[dict]:
+    """🔁 8 PM and 10:30 PM, while a daily is open: what's missing, and a button per daily that fills in its day."""
+    rest = daily.is_rest(save, d)
+    stake, lines = DL.at_stake(save, d)
+    open_ = [s["h"] for s in DL.today_status(save, d) if not s["done"]]
+    out = []
+    for hh, mm, prio, title in ((20, 0, 4, "🔁 Dailies still open"), (22, 30, 5, "🔁 LAST CALL on dailies")):
+        out.append(_alarm(("dl", d, hh), datetime.combine(d, datetime.min.time(), now.tzinfo).replace(hour=hh, minute=mm),
+                          title, f"{' · '.join(lines)}\n−{stake} coins if they're not logged by 3 AM (log tonight's as you go).", prio,
+                          ["repeat"], bool(stake) and not rest,
+                          log=[(f"{PL.emoji(h)} All {h['target']}" if h["target"] > 1 else f"{PL.emoji(h)} Done",
+                                PL.line(h["id"], f"={h['target']}", d, f"dl{hh}")) for h in open_[:2]]))
+    return out
+
+
+def daily_alarms(save: dict, now: datetime) -> list[dict]:
+    """Every alarm that hangs on the dailies' counts, today and tomorrow (before vacation and other filters)."""
+    out = []
+    for d in (now.date(), now.date() + timedelta(days=1)):
+        out += _prayers(save, d, now) + _daily_reminders(save, d, now) + (_last_calls(save, d, now) if "tasks" in save else [])
     return out
 
 
@@ -265,11 +293,7 @@ def _day(save: dict, d: date, now: datetime) -> list[dict]:
                                 _day_facts(save, d, at_, mid))
         out.append(_alarm(("z", d, hh), datetime.combine(d, datetime.min.time(), now.tzinfo).replace(hour=hh, minute=mm),
                           title, msg, prio, ["warning"], zero))
-    stake, lines = DL.at_stake(save, d)
-    for hh, mm, prio, title in ((20, 0, 4, "🔁 Dailies still open"), (22, 30, 5, "🔁 LAST CALL on dailies")):
-        out.append(_alarm(("dl", d, hh), datetime.combine(d, datetime.min.time(), now.tzinfo).replace(hour=hh, minute=mm),
-                          title, f"{' · '.join(lines)}\n−{stake} coins if they're not logged by 3 AM (log tonight's as you go).", prio,
-                          ["repeat"], bool(stake) and not rest))
+    out += _last_calls(save, d, now)
     # ⏱️ committed slices still short: 8 PM and 10:30 PM, cancelled as soon as the timer covers them
     pen, lines = daily.slice_penalty(save, d)
     for hh, mm, prio, title in ((20, 0, 4, "⏱️ Blocks / promises still open"), (22, 30, 5, "⏱️ LAST CALL on blocks / promises")):
@@ -489,7 +513,7 @@ def _budget(out: list[dict]) -> None:
 
 def _sig(a: dict) -> str:
     return hashlib.sha1(f"{a['at'].isoformat()}|{a['title']}|{a['message']}|{a['priority']}|{a.get('go')}"
-                        .encode()).hexdigest()[:12]
+                        f"{a['log'] if a.get('log') else ''}".encode()).hexdigest()[:12]
 
 
 def diff(alarms: list[dict], posted: dict, now: datetime) -> tuple[list[dict], list[dict], dict]:
@@ -522,7 +546,7 @@ def diff(alarms: list[dict], posted: dict, now: datetime) -> tuple[list[dict], l
 FAILED: set[str] = set()  # seqs whose last send failed (e.g. rate-limited) — the app drops them from its map to retry
 
 
-ACK_SUFFIX = "-ack"  # 😴 taps on "15 min" land here (a second topic only the nagger reads)
+ACK_SUFFIX = PL.ACK_SUFFIX  # 😴 taps on "15 min" and 📲 logged dailies land here (a second topic, never shown)
 SNOOZES_A_DAY = 3
 
 
@@ -549,6 +573,10 @@ def send(topic: str, post: list[dict], cancel: list[dict], click: str | None = N
                 go = f"{click}{'&' if '?' in click else '?'}go={tid}&m={int(mins)}"
                 body["actions"] = [{"action": "view", "label": f"▶️ Start {int(mins)} min", "url": go, "clear": True},
                                    {"action": "view", "label": "Open app", "url": click, "clear": True}]
+        if a.get("log"):  # 📲 log it right here; opening the app stays the last button
+            acts = [{"action": "http", "label": lab, "url": f"{base}/{topic}{ACK_SUFFIX}", "method": "POST", "body": ln,
+                     "clear": True} for lab, ln in a["log"]]
+            body["actions"] = (acts + body.get("actions", []))[:3]
         if snoozable(a):  # 😴 answer it: snoozing comes back in 15 min (the nagger reads the ack topic)
             body.setdefault("actions", []).append(
                 {"action": "http", "label": "😴 15 min", "url": f"{base}/{topic}{ACK_SUFFIX}", "method": "POST",

@@ -139,6 +139,11 @@ def tap(save: dict, hid: str, d: date, delta: int = 1) -> int:
     return lg[hid]
 
 
+def put(save: dict, hid: str, d: date, n: int) -> int:
+    """Set the day's count outright (catching up in one go instead of tapping +1 eight times)."""
+    return tap(save, hid, d, int(n) - count(save, hid, d))
+
+
 def claimed(save: dict, hid: str, d: date) -> bool:
     return f"{d.isoformat()}#{hid}" in save.get("habit_claims", [])
 

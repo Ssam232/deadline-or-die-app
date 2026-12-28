@@ -25,6 +25,7 @@ import random
 import re
 import statistics
 import threading
+from concurrent.futures import TimeoutError as FutTimeout
 import time
 import uuid
 from datetime import date, datetime, time as dtime, timedelta
@@ -80,6 +81,8 @@ from authkeys import key_matches, remember_key  # noqa: E402
 import dailies as DL
 import commitments as CM
 import lootbox as LB
+import phone_log as PL  # 📲 dailies logged from a notification
+import vessels as VS  # 🥤 the cup and the rings
 import crew as CR
 import rank as RK
 import todo_sync as TS  # 📝 to-dos mirrored in the Notion Tasks table (rows with no Due date)
@@ -1443,7 +1446,8 @@ def admin_inbox(state: dict, pf: SP.Prefetch | None = None, early: bool = False)
     msgs = []
     if queued:
         ADM.resolve(n, _ids.get("tasks_db"), state, queued)
-        _backup_async(state, f"before admin ({len(queued)} command(s))")
+        if not all(ADM.is_taps(c) for c in queued):
+            _backup_async(state, f"before admin ({len(queued)} command(s))")
         res = ADM.apply_batch(state, queued, now(), TZ, "app", early=early)
         by_block = {c["block"]: c for c in queued}
         pairs = [(by_block[r["block"]], r) for r in res]
@@ -1459,10 +1463,12 @@ def admin_inbox(state: dict, pf: SP.Prefetch | None = None, early: bool = False)
             if r.get("again"):
                 continue
             if r["state"] == "applied":
-                msgs.append(("success", f"🛠️ From chat: {r['summary']}"))
-            elif r["state"] == "rejected":
+                msgs.append(("success", f"📲 {r['summary'][:1].upper()}{r['summary'][1:]}" if r.get("phone")
+                             else f"🛠️ From chat: {r['summary']}"))
+            elif r["state"] == "rejected" and not ADM.is_taps(by_block[r["block"]]):  # (taps the app beat it to)
                 msgs.append(("warning", f"🛠️ A change from chat didn't apply: {r['summary'][:200]}"))
-        note_sync_errors([f"admin: {r['summary']}" for r in res if r["state"] == "rejected"])
+        note_sync_errors([f"admin: {r['summary']}" for r in res
+                          if r["state"] == "rejected" and not ADM.is_taps(by_block[r["block"]])])
         if not any(r["state"] == "applied" for r in res):
             msgs = []  # nothing changed: no save (the rejection is on its block in Notion and in the log)
     _errs = _beat_errors()
@@ -1472,6 +1478,83 @@ def admin_inbox(state: dict, pf: SP.Prefetch | None = None, early: bool = False)
     _beat_async(n, page, info, {"at": now().isoformat(), "rev": state.get("rev"),
                                 "applied": sum(m[0] == "success" for m in msgs)})
     return msgs
+
+
+# ─────────────── 📲 dailies logged from a notification (phone_log.py) ───────────────
+PHONE_EVERY = 60  # seconds between looks while the app is open
+
+
+def phone_taps_start(every: int = PHONE_EVERY) -> None:
+    """Start reading what you logged from your phone, in the background: it's ready by the time your save is loaded."""
+    topic = get_secret("NTFY_TOPIC")
+    if not topic or time.time() - st.session_state.get("_ph_at", 0) < every or st.session_state.get("_ph"):
+        return
+    st.session_state["_ph_at"] = time.time()
+    st.session_state["_ph"] = SP.pool().submit(PL.read, topic)
+
+
+def phone_taps_in(state: dict, wait: float = 0) -> bool:
+    """Count them (at most `wait` seconds of waiting for ntfy). True if the state changed and was saved."""
+    fut = st.session_state.get("_ph")
+    if fut is None or (not wait and not fut.done()):
+        return False
+    try:
+        taps = fut.result(timeout=wait or None)
+    except FutTimeout:
+        return False  # still on its way: the next look picks it up
+    except Exception as e:  # noqa: BLE001 — ntfy unreachable: the nagger or the next look gets them
+        st.session_state.pop("_ph", None)
+        note_sync_errors([f"phone log: {type(e).__name__}"])
+        return False
+    st.session_state.pop("_ph", None)
+    if not PL.unseen(state, taps):
+        return False
+    if time.time() - st.session_state.get("_state_ts", 0) > 30:
+        _catch_up(state, 0)  # the nagger may have counted these (and more) in the save meanwhile
+    res = PL.apply(state, taps, now())
+    if not res["new"]:
+        return False
+    save_state(state)
+    said = PL.summary(res, PL.day_of(state, now()))
+    if said:
+        flash(f"📲 From your phone: {said}", "warning" if res["late"] else "success")
+    return True
+
+
+def phone_watch(topic: str | None) -> None:
+    """🔕 While the server is up, look for taps once a minute and take back the reminders they make pointless (that
+    prayer's later stages, a finished daily's last call), so logging something from the phone also stops it buzzing.
+    It never touches the save: the taps are counted when you open the app, or by the nagger."""
+    import sys as _sys
+    if not topic:
+        return
+    ver = f"1|{os.stat(PL.__file__).st_mtime}|{os.stat(AL.__file__).st_mtime}"  # bump the 1 when this function changes
+    if getattr(_sys, "_dod_phone_watch", None) == ver:
+        return
+    _sys._dod_phone_watch = ver  # a newer version's thread takes over; the old one sees this and stops
+    cfg = notion_cfg()
+
+    def look(seen: set) -> None:
+        taps = PL.read(topic)
+        if all(t["id"] in seen for t in taps):
+            return
+        cur = _mem_latest()
+        save = cur[1] if cur else (load_json(Notion(cfg[0]), _workspace(*cfg)["save_page"]) if cfg else _load_local())
+        if not save:
+            return
+        gone = PL.quieted(json.loads(json.dumps(save, default=str)), taps, now())
+        if not AL.send(topic, [], gone):
+            seen.update(t["id"] for t in taps)
+
+    def run() -> None:
+        seen: set = set()
+        while getattr(_sys, "_dod_phone_watch", None) == ver:
+            try:
+                look(seen)
+            except Exception:  # noqa: BLE001 — a missed look only means a reminder that wasn't needed
+                pass
+            time.sleep(PHONE_EVERY)
+    threading.Thread(target=run, daemon=True, name="dod-phone-watch").start()
 
 
 def _warm_cold_caches(state: dict) -> None:
@@ -3703,26 +3786,36 @@ def _prayer_line(state: dict, count: int) -> str:
     return "<div style='font-size:var(--fs-s,.875rem);color:#8b909c'>all of today's prayer windows are done</div>"
 
 
+def _dl_changed(state: dict, h: dict, d, n_: int, up: bool) -> None:
+    """After a daily's count moved: an undo below the target gives the claim back, then save (and celebrate)."""
+    if n_ < h["target"] and DL.claimed(state, h["id"], d):
+        back = DL.unclaim(state, h["id"], d, bank)
+        flash(f"↩️ **{h['name']}** is under target again: claim undone, −{back} coins.", "info")
+    save_state(state)
+    if up and n_ >= h["target"]:
+        flash(f"🔁 **{h['name']}** {n_}/{h['target']} — claim it!", sound="win")
+        st.session_state["_dl_full"] = True  # celebrate on the whole page
+
+
 @caught_up()
 def _dl_tap(state: dict, h: dict, d, delta: int) -> None:
     """+1 / ↩ as a click callback: the dailies card redraws already updated, without rerunning the page."""
     n_ = DL.tap(state, h["id"], d, delta)
-    if delta > 0 and PR.is_prayer_daily(h) and d == gtoday():  # ⬜ a prayer logged inside its window: silver crate
-        cur_ = PR.status(n_ - 1, now(), **PR.settings_of(state))["current"]
-        done_ = state.setdefault("prayer_crates", {}).setdefault(d.isoformat(), [])
-        if cur_ and n_ == cur_["i"] + 1 and cur_["name"] not in done_:
-            done_.append(cur_["name"])
-            for k_ in [k_ for k_ in state["prayer_crates"] if k_ < (d - timedelta(days=7)).isoformat()]:
-                state["prayer_crates"].pop(k_)
-            LB.grant(state, "silver", f"🕌 {cur_['name']} on time", now())
-            flash(f"🕌 {cur_['name']} on time: ⬜ a silver crate is waiting.", sound="win")
-    if delta < 0 and n_ < h["target"] and DL.claimed(state, h["id"], d):
-        back = DL.unclaim(state, h["id"], d, bank)
-        flash(f"↩️ **{h['name']}** is under target again: claim undone, −{back} coins.", "info")
-    save_state(state)
-    if delta > 0 and n_ >= h["target"]:
-        flash(f"🔁 **{h['name']}** {n_}/{h['target']} — claim it!", sound="win")
-        st.session_state["_dl_full"] = True  # celebrate on the whole page
+    if delta > 0:
+        got_ = LB.prayer_crate(state, h, n_, d, now())  # ⬜ a prayer logged inside its window: silver crate
+        if got_:
+            flash(f"🕌 {got_} on time: ⬜ a silver crate is waiting.", sound="win")
+    _dl_changed(state, h, d, n_, delta > 0)
+
+
+@caught_up()
+def _dl_put(state: dict, h: dict, d, key: str) -> None:
+    """Catching up: the count you picked, in one tap instead of eight."""
+    n_ = st.session_state.get(key)
+    was = DL.count(state, h["id"], d)
+    if n_ is None or int(n_) == was:
+        return
+    _dl_changed(state, h, d, DL.put(state, h["id"], d, int(n_)), int(n_) > was)
 
 
 def _prayer_settings(state: dict, today, key: str) -> None:
@@ -3843,29 +3936,42 @@ def render_dailies(state: dict) -> None:
                 st.markdown(cast_say("marshal", CR.cast_line("marshal", pctx, f"{today}{now().hour}{done}"),
                                      note.replace("<div style=", "<span style=").replace("</div>", "</span>")),
                             unsafe_allow_html=True)  # 📋 Pearl watches the dailies; the plain facts sit under her line
+                _seen = st.session_state.setdefault("_dl_drawn", {})  # last level drawn, so the water rises from it
                 for r in rows:
-                    h = r["h"]
-                    c1, c2, c3 = st.container(key=f"dlrow_{h['id']}").columns([5, 1, 2], vertical_alignment="center")
-                    dots = "●" * min(r["count"], h["target"]) + "○" * max(0, h["target"] - r["count"])
-                    c1.markdown(f"**{h['name']}** &nbsp;<span style='letter-spacing:2px;color:{'#199e70' if r['done'] else '#9aa0ad'}'>"
-                                f"{dots}</span> <small>{r['count']}/{h['target']}"
-                                + (f" · 🔥{h['streak']}" if h.get("streak") else "") + "</small>"
-                                + (_prayer_line(state, r["count"]) if PR.is_prayer_daily(h) else ""),
+                    h, n_ = r["h"], r["count"]
+                    claim_ = r["done"] and not r["claimed"]
+                    c0, c1, c2, c3 = st.container(key=f"dlrow_{'claim_' if claim_ else 'done_' if r['done'] else ''}{h['id']}").columns(
+                        [1, 4, 1, 1], vertical_alignment="center")
+                    with c0.container(key=f"dlvs_{h['id']}"):  # 🥤 the cup (or ring) is a +1 button too
+                        dk_ = f"{today}|{h['id']}"
+                        st.markdown(VS.draw(h, n_, _seen.get(dk_)), unsafe_allow_html=True)
+                        _seen[dk_] = n_
+                        if not r["done"]:
+                            st.button(f"Add one: {h['name']}", key=f"dl_cup_{h['id']}", on_click=_dl_tap,
+                                      args=(state, h, today, 1))
+                    c1.markdown(f"<div class='dlv-n'><b>{html.escape(h['name'])}</b><small>{n_} of {h['target']}"
+                                + (f" · 🔥{h['streak']}" if h.get("streak") else "")
+                                + (" · ✅ claimed" if r["claimed"] else "") + "</small>"
+                                + (_prayer_line(state, n_) if PR.is_prayer_daily(h) else "") + "</div>",
                                 unsafe_allow_html=True)
-                    c2.button(":material/undo:", key=f"dl_undo_{h['id']}", help="Undo one", disabled=r["count"] == 0,
-                              on_click=_dl_tap, args=(state, h, today, -1))
-                    if r["done"] and not r["claimed"]:
-                        if c3.button(f":material/emoji_events: Claim +{DL.reward(h)}", key=f"dl_claim_{h['id']}", type="primary",
+                    if h["target"] == 1:
+                        c2.button(":material/undo:", key=f"dl_undo_{h['id']}", help="Undo", disabled=n_ == 0,
+                                  on_click=_dl_tap, args=(state, h, today, -1), use_container_width=True)
+                    else:
+                        with c2.popover(":material/edit:", help="Set the count: catch up or undo", use_container_width=True):
+                            pk_ = f"dl_put_{h['id']}_{today}_{n_}"
+                            st.pills(f"{h['name']}: how many so far?", list(range(max(h["target"], n_) + 1)), default=n_,
+                                     key=pk_, on_change=_dl_put, args=(state, h, today, pk_))
+                    if claim_:
+                        if c3.button(f"Claim +{DL.reward(h)}", key=f"dl_claim_{h['id']}", type="primary",
                                      use_container_width=True):
                             DL.claim(state, h["id"], today, bank)
                             save_state(state)
                             flash(f"🔁 **{h['name']}** done for today — +{DL.reward(h)} 🪙 · streak {h['streak']} 🔥",
                                   sound="win")
                             st.rerun(scope="app")
-                    elif r["claimed"]:
-                        c3.markdown("✅ claimed")
-                    else:
-                        c3.button("+1", key=f"dl_tap_{h['id']}", use_container_width=True,
+                    elif not r["done"]:
+                        c3.button("+1" if h["target"] > 1 else "Done", key=f"dl_tap_{h['id']}", use_container_width=True,
                                   on_click=_dl_tap, args=(state, h, today, 1))
             if rows:  # 🧊 freezes: save a daily's streak from one miss (the miss still costs)
                 fz_, fp_ = state.get("daily_freezes", 0), DL.freeze_price(state)
@@ -3956,6 +4062,15 @@ def _daily_card(state: dict, h: dict, today) -> None:
             if new_r != (h.get("remind") or "off"):
                 h["remind"] = new_r
                 save_state(state)
+        topic_ = get_secret("NTFY_TOPIC")
+        if topic_:
+            with st.popover(":material/add_to_home_screen: Log it without opening the app", use_container_width=True):
+                st.markdown("**From a reminder:** press and hold it, then tap its log button.\n\n"
+                            "**From your Home Screen (iPhone):** in Shortcuts, make a new shortcut with **Get Contents of "
+                            "URL**, paste this address, then add it to your Home Screen. Each tap logs one more.")
+                st.code(PL.shortcut_url(topic_, h), language=None)
+                st.caption("Keep the address to yourself: it holds your private notification topic, and anyone with that can "
+                           "read your notifications. A tap shows here the next time you open the app.")
 
 
 def _daily_add_form(state: dict, today) -> None:
@@ -9165,11 +9280,6 @@ details.dod-rc[open]>summary .dod-rc-t{display:none}
 .st-key-pw_late{animation:dodLate .4s 4s both}
 @keyframes dodLate{from{opacity:0;visibility:hidden}to{opacity:1;visibility:visible}}
 @keyframes dodSlide{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
-/* dailies rows: name · ↩ · +1 on one line on phones */
-[class*="st-key-dlrow_"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap!important;gap:.4rem}
-[class*="st-key-dlrow_"] [data-testid="stColumn"]{min-width:0!important}
-[class*="st-key-dlrow_"] [data-testid="stColumn"]:nth-child(2){flex:0 0 2.6rem!important;width:2.6rem!important}
-[class*="st-key-dlrow_"] [data-testid="stColumn"]:nth-child(3){flex:0 0 5.2rem!important;width:5.2rem!important}
 /* stats numbers: 2 × 2 on phones */
 @media (max-width:640px){.st-key-stat_kpis [data-testid="stHorizontalBlock"]{flex-wrap:wrap!important;gap:.5rem 1rem}
   .st-key-stat_kpis [data-testid="stColumn"]{flex:1 1 calc(50% - 1rem)!important;min-width:calc(50% - 1rem)!important}}
@@ -9841,7 +9951,7 @@ D.addEventListener('paste',function(e){var cd=e.clipboardData;if(!cd)return;var 
 
 _COLD = time.time() - _server_started() < 90 and st.session_state.setdefault("_cold", True)
 st.markdown(CSS, unsafe_allow_html=True)
-st.markdown(DS.css(), unsafe_allow_html=True)  # 🏎️ Pit Wall design system (design.py); kits layer on top
+st.markdown(DS.css(VS.CSS), unsafe_allow_html=True)  # 🏎️ Pit Wall design system (design.py); kits layer on top
 with st.container(key="audio_session"):  # iOS: app sounds mix with your music instead of pausing it
     st.iframe("<script>try{for(const w of [window,parent])if(w.navigator.audioSession)"
               "w.navigator.audioSession.type='ambient';}catch(e){}</script>" + TRANSITIONS_JS + PASTE_PROOF_JS + TILT_JS, height=1)
@@ -9953,6 +10063,8 @@ def app_link() -> str | None:
 _boot = st.empty() if "_booted" not in st.session_state else None
 if _boot is not None:
     _boot.markdown(_loader(), unsafe_allow_html=True)
+phone_taps_start()  # 📲 read while the save loads
+phone_watch(get_secret("NTFY_TOPIC"))
 state = load_state()
 DAY_END = daily.day_end(state)
 st.markdown(theme_css(state), unsafe_allow_html=True)
@@ -9972,7 +10084,12 @@ if _boot is not None:  # keep the start lights up (as a cover) while the page bu
         "class='dod-load'", "class='dod-load cover'", 1), unsafe_allow_html=True)
 if notion_cfg() and charge_due(state, now()):
     state = fresh_for_settle(state, fresh=st.session_state.pop("_fresh_this_run", False))
+    phone_taps_in(state, wait=6)  # 📲 and so does what you logged from your phone
     admin_before_charge(state, _PF)  # 🛠️ what you asked for in chat goes first
+elif _boot is not None:
+    phone_taps_in(state, wait=1.5)
+else:
+    phone_taps_in(state)
 st.session_state.pop("_fresh_this_run", None)
 if st.session_state.pop("_resave", False) or (getattr(_saver(), "dirty", False) and not _saver().pending()):
     st.session_state["_needs_save"] = True  # a save that didn't reach Notion goes again
@@ -12259,6 +12376,8 @@ if _SYNC_LATER:
             _sm, _changed = list(_sm) + _am, True
     except Exception as e:  # noqa: BLE001 — the admin queue never blocks the app
         note_sync_errors([f"admin queue: {e}"])
+    if phone_taps_in(state, wait=4):  # 📲 ntfy was slow: they're in now
+        _changed = True
     if _boot is not None and notion_cfg() and state.get("perf_log"):
         state["perf_log"][-1]["sync"] = round(time.time() - _T_SYNC, 1)  # how long the after-paint check took
     if _changed:
