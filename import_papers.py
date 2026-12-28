@@ -5,6 +5,7 @@ Moves papers from queue/*.json into Zotero. The collections are arranged as:
       To Read        what's ahead, which Deadline or Die reads
       Read           moved here when marked Read in Deadline or Die
       Dropped        moved here when marked Dropped in Deadline or Die
+      Backlog        papers waiting their turn, which Deadline or Die doesn't show
 
 An item in two collections is one item in Zotero, not a duplicate.
 Runs in GitHub Actions, where the Zotero key lives as a secret.
@@ -31,6 +32,9 @@ Rules:
   - placements/*.json place papers that are already in Zotero, such as ones added by hand. Each entry names the
     item's Zotero key, its title, an optional level and "before" title (placed like a new import, only if it has
     no order yet), and optional question "tags" (added; existing tags stay). The file then moves to done/.
+  - To Read stays short. The Sunday pass tops it up from Backlog, in read order, until SHORT_LIST papers are unread,
+    with at most MAX_REVIEWS reviews among them. A new paper goes to Backlog when To Read is already full. Papers in
+    Backlog keep their tags, notes and read order. backlog.json holds how many are waiting, for the Sunday search.
   - search-topics.json lists the extra search topics you add in Deadline or Die (kept as subfolders of "Search topics" in Zotero), for the Sunday search.
   - Every run (Sunday afternoon before the weekly search, and after every push) also keeps the order tidy: each level is renumbered 1, 2, 3...
     without gaps or repeats, and every paper still to read in "To Read" gets an absolute
@@ -82,6 +86,10 @@ LEVELS = {"foundational": ("A", "Foundational"), "core": ("B", "Core"),
           "specialized": ("C", "Specialized"), "niche": ("D", "Niche")}
 LETTER_NAMES = {letter: name for letter, name in LEVELS.values()}
 MAX_NEW_PER_RUN = 5
+SHORT_LIST = 15  # unread papers to keep in To Read
+MAX_REVIEWS = 2  # how many of them may be reviews
+BACKLOG = "Backlog"
+BACKLOG_FILE = "backlog.json"
 ORDER_LINE = re.compile(r"^Read order:\s*([A-D])(\d+).*$", re.M | re.I)
 RANK_LINE = re.compile(r"^Reading rank:.*$", re.I)
 LEFTOVER = re.compile(r"^\s*\((Foundational|Core|Specialized|Niche)\)\s*$", re.I)  # left by an older order editor
@@ -298,6 +306,31 @@ def tidy(items: list[dict], to_read: str) -> tuple[dict[str, str], list[dict]]:
                  "status": status_of(it["data"].get("tags")) if it["key"] in ahead_keys or status_of(it["data"].get("tags")) != "unread" else "not in To Read",
                  "order": codes.get(it["key"], ""), "questions": not no_question(it)} for it in todo]
     return changes, unranked
+
+def to_refill(items: list[dict], to_read: str, backlog: str) -> list[dict]:
+    """The Backlog papers to move into To Read, in read order (papers with no order last, oldest first)."""
+    def unread_in(folder):
+        return [it for it in items if folder in it["data"].get("collections", []) and status_of(it["data"].get("tags")) == "unread"]
+
+    def is_review(it):
+        return any(t.get("tag") == "type:review" for t in it["data"].get("tags", []))
+
+    def order(it):
+        m = ORDER_LINE.search(it["data"].get("extra") or "")
+        return (m[1].upper(), int(m[2])) if m else ("~", 0), it["data"].get("dateAdded") or ""
+
+    ahead = unread_in(to_read)
+    room, reviews, picked = SHORT_LIST - len(ahead), sum(map(is_review, ahead)), []
+    for it in sorted(unread_in(backlog), key=order):
+        if len(picked) >= room:
+            break
+        if is_review(it):
+            if reviews >= MAX_REVIEWS:
+                continue
+            reviews += 1
+        picked.append(it)
+    return picked
+
 
 def place(rows: list[dict], new: list[tuple[dict, dict]]) -> list[tuple[dict, str]]:
     """Fits new papers into the read order and numbers each level 1, 2, 3...
@@ -521,6 +554,24 @@ class Library:
                              "title": d.get("title", ""), "doi": norm_doi(d.get("DOI"))})
         rows.sort(key=lambda r: (r["code"][0], r["num"]))
         return rows
+
+    def backlog_folder(self, project: str) -> str | None:
+        """The Backlog folder under the project, or None if there isn't one."""
+        return next((c["key"] for c in self._pages("/collections") if c["data"].get("parentCollection") == project
+                     and c["data"]["name"].strip().lower() == BACKLOG.lower()), None)
+
+    def refill(self, to_read: str, backlog: str) -> tuple[int, list[str]]:
+        """Tops To Read up from Backlog. Changes only which of the two folders a paper is in."""
+        moved, errors = 0, []
+        for it in to_refill(self.papers(), to_read, backlog):
+            colls = [c for c in it["data"]["collections"] if c != backlog] + [to_read]
+            r = requests.patch(f"{self.base}/items/{it['key']}", json={"collections": colls},
+                               headers={**self.h, "If-Unmodified-Since-Version": str(it["version"])}, timeout=30)
+            if r.status_code in (200, 204):
+                moved += 1
+            else:
+                errors.append(f'{it["data"].get("title", "?")[:60]}: {r.status_code} {r.text[:100]}')
+        return moved, errors
 
     def papers(self) -> list[dict]:
         """Every top-level item that is a paper, not a note or attachment."""
@@ -764,6 +815,18 @@ def run() -> int:
         print("Could not file every paper you added:\n  " + "\n  ".join(errors))
     if moved or tagged:
         print(f"Moved {moved} paper(s) out of the Inbox and tagged {tagged} as manual entries.")
+    backlog = lib.backlog_folder(project)
+    if backlog and file_inbox:  # the Sunday pass, so the list shrinks as you read through the week
+        moved, errors = lib.refill(to_read, backlog)
+        if errors:
+            failed_any = True
+            print("Could not refill every place:\n  " + "\n  ".join(errors))
+        print(f"Moved {moved} paper(s) from Backlog to To Read.")
+    if backlog and pending:
+        ahead = [it for it in lib.papers() if to_read in it["data"].get("collections", [])
+                 and status_of(it["data"].get("tags")) == "unread"]
+        if len(ahead) >= SHORT_LIST:
+            colls = [backlog, project]
     dois, titles = lib.known()
     log = []
     room = MAX_NEW_PER_RUN
@@ -826,6 +889,10 @@ def run() -> int:
         failed_any = True
         print("Could not update every rank:\n  " + "\n  ".join(errors))
     print(f"Updated the order or rank on {len(changes) - len(errors)} paper(s). {len(unranked)} paper(s) to read have no order.")
+    if backlog:
+        waiting = sum(backlog in it["data"].get("collections", []) for it in items)
+        (ROOT / BACKLOG_FILE).write_text(json.dumps({"backlog": waiting}) + "\n")
+        print(f"{waiting} paper(s) waiting in Backlog.")
     add, topics = ROOT / "add-topics.json", None
     if add.exists():
         topics, err = lib.add_topics(project, json.loads(add.read_text()).get("topics", []))
