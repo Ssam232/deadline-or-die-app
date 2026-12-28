@@ -739,6 +739,78 @@ class Tests(unittest.TestCase):
         self.assertEqual(papers[0]["url"], "https://doi.org/10.1/good")
         self.assertEqual((papers[0]["who"], papers[0]["year"]), ("L Koch", "2020"))
 
+    def short_list(self, ahead, waiting, reviews=()):
+        """A library with this many papers in To Read and Backlog, in read order. reviews: which of the waiting ones are."""
+        self.assertEqual(self.m.run(), 0)
+        names = {c["data"]["name"]: c["key"] for c in fake.collections}
+        fake.collections.append({"key": "BACK", "version": 1, "data": {"name": "Backlog", "parentCollection": names["LCR HCR CVxR"]}})
+        tr, proj = names["To Read"], names["LCR HCR CVxR"]
+        for n in range(1, ahead + waiting + 1):
+            colls = [proj, tr if n <= ahead else "BACK"]
+            self.paper(f"P{n}", f"Read order: B{n:02d} (Core)\nMy note", colls=colls)
+            fake.items[-1]["data"]["tags"] = [{"tag": "paper-scout"}] + ([{"tag": "type:review"}] if n in reviews else [])
+        return tr, proj
+
+    def inside(self, folder):
+        return [i["key"] for i in fake.items if folder in i["data"]["collections"]]
+
+    def test_sunday_tops_the_short_list_up_from_backlog_in_read_order(self):
+        tr, proj = self.short_list(12, 6)
+        self.assertEqual(self.m.run(), 0)
+        self.assertEqual(self.inside(tr), [f"P{n}" for n in range(1, 16)])
+        self.assertEqual(self.inside("BACK"), ["P16", "P17", "P18"])
+        self.assertEqual(len(self.inside(proj)), 18)
+        self.assertEqual(self.extra("P13"), "Read order: B13 (Core)\nReading rank: 13\nMy note")
+        self.assertEqual(self.extra("P16"), "Read order: B16 (Core)\nMy note")  # still waiting: no rank
+        self.assertEqual(json.loads((self.root / "backlog.json").read_text()), {"backlog": 3})
+
+    def test_refill_lets_in_two_reviews_at_most_and_skips_the_rest(self):
+        tr, _ = self.short_list(11, 7, reviews=(12, 13, 14, 15))
+        self.assertEqual(self.m.run(), 0)
+        self.assertEqual(self.inside(tr), [f"P{n}" for n in range(1, 14)] + ["P16", "P17"])
+        self.assertEqual(self.inside("BACK"), ["P14", "P15", "P18"])
+
+    def test_read_dropped_and_reading_papers_leave_room_for_the_next_ones(self):
+        tr, _ = self.short_list(15, 3)
+        fake.items[0]["data"]["tags"].append({"tag": "reading"})
+        self.assertEqual(self.m.run(), 0)
+        self.assertEqual(self.inside("BACK"), ["P17", "P18"])  # 14 unread and one being read, so one place
+
+    def test_a_full_list_stays_as_it_is(self):
+        self.short_list(16, 2)
+        self.assertEqual(self.m.run(), 0)
+        self.assertEqual(self.inside("BACK"), ["P17", "P18"])
+
+    def test_a_push_does_not_refill_and_new_papers_wait_in_backlog_while_the_list_is_full(self):
+        tr, proj = self.short_list(15, 1)
+        fake.items[0]["data"]["collections"] = [proj]  # one place free
+        self.queue([{"doi": "10.1/good", "title": "Good paper"}])
+        os.environ["GITHUB_EVENT_NAME"] = "push"
+        try:
+            self.assertEqual(self.m.run(), 0)
+            self.assertEqual(self.inside("BACK"), ["P16"])
+            self.assertEqual(set(fake.items[-1]["data"]["collections"]), {tr, proj})  # there was a place
+            self.queue([{"pmcid": "PMC1", "title": "Paper from PMC"}], name="2026-11-11.json")
+            self.assertEqual(self.m.run(), 0)
+        finally:
+            del os.environ["GITHUB_EVENT_NAME"]
+        self.assertEqual(set(fake.items[-1]["data"]["collections"]), {"BACK", proj})
+
+    def test_app_leaves_backlog_out_and_a_library_without_one_works_as_before(self):
+        app = os.getenv("APP_CHECKOUT")
+        if not app:
+            self.skipTest("set APP_CHECKOUT to a checkout of main")
+        sys.path.insert(0, app)
+        sys.modules.pop("zotero", None)
+        import zotero as Z
+        tr, _ = self.short_list(2, 2)
+        Z.API = self.base
+        self.assertEqual([p["key"] for p in Z.reading_list("1", "k")], ["P1", "P2"])
+        fake.collections = [c for c in fake.collections if c["key"] != "BACK"]
+        self.assertEqual(self.m.run(), 0)
+        self.assertEqual(self.inside(tr), ["P1", "P2"])
+        self.assertFalse((self.root / "backlog.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
