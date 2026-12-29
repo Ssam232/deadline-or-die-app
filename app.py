@@ -5290,7 +5290,7 @@ def render_today(state: dict) -> None:
                         render_proof_form(state, t, "open", scope="today_")
                     running = bool(tm) and tm.get("task_id") == t["id"]
                     if c2.button(":material/timer:" if running else ":material/play_arrow:", key=f"mgo_{t['id']}", use_container_width=True,
-                                 disabled=bool(tm), help="Running" if running else "Start a focus timer on this"):
+                                 disabled=bool(tm), help=timer_word(tm).capitalize() if running else "Start a focus timer on this"):
                         mins = Q.session_length(t)
                         _start_timer(state, t, mins)
                         flash(f"▶️ **{t['title']}** — {mins}-min timer running. Phone face-down.", sound="win")
@@ -5327,7 +5327,7 @@ def render_today(state: dict) -> None:
                 running = bool(tm) and tm.get("task_id") == x["tid"]
                 if t_ and t_["status"] == "open" and c2.button(
                         ":material/timer:" if running else ":material/play_arrow:", key=f"mslgo_{x['tid']}", use_container_width=True, disabled=bool(tm),
-                        help="Running" if running else "Start the timer for the rest of this block"):
+                        help=timer_word(tm).capitalize() if running else "Start the timer for the rest of this block"):
                     mins = max(5, int(round(x["min"] - lg_)))
                     _start_timer(state, t_, mins)
                     flash(f"▶️ **{t_['title']}** — {mins} min to finish the block. Phone face-down.", sound="win")
@@ -7080,12 +7080,17 @@ def _timer_task(state: dict, name: str, planned: int, wall: int) -> dict:
     return t
 
 
+def timer_word(tm: dict | None) -> str:
+    """'paused' or 'running' ('' without a timer), for every label that names the timer's state."""
+    return "" if not tm else "paused" if tm.get("paused_at") else "running"
+
+
 def render_timer(state: dict, big: bool = False) -> None:
     tm = state.get("timer")
     open_t = sorted([t for t in state["tasks"] if t["status"] == "open"],
                     key=lambda t: (t.get("mission_day") != gtoday().isoformat(), t["deadline"]))
-    with fold("timer", "⏱️ **Focus timer**" + (" :red[● running]" if tm and not tm.get("paused") else
-                                              " :orange[❚❚ paused]" if tm else ""), card=True) as _fo:
+    with fold("timer", "⏱️ **Focus timer**" + (" :orange[❚❚ paused]" if timer_word(tm) == "paused" else
+                                              " :red[● running]" if tm else ""), card=True) as _fo:
         if _open(_fo):  # collapsed = not built (faster page, smaller download)
             if not tm:
                 labels = {t["id"]: t["title"] for t in open_t}
@@ -10258,7 +10263,8 @@ _lk = LK.status(state, now())
 if _lk["locked"]:
     with st.container(border=True):
         st.markdown("#### 🔒 LOCKED — games are blocked")
-        st.caption(" · ".join(_lk["reasons"]))
+        # (only the words on screen: the reason itself is also what the PC and phone locks are sent)
+        st.caption(" · ".join(_lk["reasons"]).replace("Focus session running", f"Focus session {timer_word(state.get('timer'))}"))
         cost = round(LK.UNLOCK_COST * daily.level_factor(state))
         if st.checkbox("I genuinely need an emergency unlock", key="unlock_chk") and \
                 st.button(f":material/sos: Unlock for {LK.UNLOCK_HOURS}h · −{cost} 🪙", key="unlock_btn"):
