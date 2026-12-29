@@ -108,6 +108,7 @@ import hooks as HK  # 🎮 five payout hooks (sprint Dec 18)
 import lounge as L
 import valuation as V
 import zotero as Z
+import wordbudget as WB  # ✍️ live words per section of a Notion page (?words=1)
 from notify import push
 from notion_store import (Notion, NotionError, STATUS, archive_page, due_to_dt, ensure_workspace, load_json,
                           pull_rows, save_json, task_props, update_dashboard, upload_proof, upsert_task)
@@ -9018,6 +9019,8 @@ CSS = """<style>
   .st-key-today_grid [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > *:has(> .st-key-tg_today){order:2}
   .st-key-today_grid .st-key-tg_timer{order:3}
   .st-key-today_grid [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > *:has(> .st-key-tg_timer){order:3}
+  .st-key-today_grid .st-key-tg_words{order:3}
+  .st-key-today_grid [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > *:has(> .st-key-tg_words){order:3}
   .st-key-today_grid .st-key-tg_h_show{order:4}
   .st-key-today_grid [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > *:has(> .st-key-tg_h_show){order:4}
   .st-key-today_grid .st-key-tg_commit{order:5}
@@ -10060,6 +10063,36 @@ def app_link() -> str | None:
     return f"{base.split('?')[0]}?k={remember_key(_pw)}"
 
 
+# ✍️ Word budget: its own light page at ?words=1 (kept open beside Notion while writing). It stops here, before the
+# save is loaded, so nothing on it can read or change the game.
+_WORDS = components.declare_component("words", path=str(Path(__file__).parent / "components" / "words"))
+
+
+def words_url() -> str:
+    """The page's address, without the login key (your browser already holds it)."""
+    base = (get_secret("APP_URL") or "").split("?")[0]
+    return f"{base}?words=1"
+
+
+@st.fragment
+def words_page() -> None:
+    q = st.query_params  # a link can carry the page to track: p (page), b (block), s (section), cap, n (name)
+    page, block = WB.parse_link(q.get("p") or "")
+    cap = re.sub(r"\D", "", q.get("cap") or "")[:7]
+    preset = {"page": page, "block": WB.parse_link(q.get("b") or "")[0] or block, "section": (q.get("s") or "")[:200],
+              "cap": int(cap or 0), "name": (q.get("n") or "")[:60]} if page else None
+    _WORDS(data=WB.answer(get_secret("NOTION_TOKEN"), st.session_state.get("words")), preset=preset,
+           key="words", default=None)
+
+
+if st.query_params.get("words"):
+    st.markdown("<style>[data-testid=stHeader],[data-testid=stStatusWidget]{display:none!important}"
+                ".block-container{padding:var(--s-3) var(--s-4) var(--s-4)!important;max-width:808px!important}"
+                "div[data-testid=stElementContainer]:has(iframe[title*='keeper']){position:absolute;width:0;height:0;"
+                "overflow:hidden}</style>", unsafe_allow_html=True)
+    words_page()
+    st.stop()
+
 _boot = st.empty() if "_booted" not in st.session_state else None
 if _boot is not None:
     _boot.markdown(_loader(), unsafe_allow_html=True)
@@ -10313,6 +10346,9 @@ with tab_today:
             if not state.get("timer"):
                 with st.container(key="tg_timer"):
                     render_timer(state)
+            with st.container(key="tg_words"):
+                st.link_button(":material/edit_note: Word budget", words_url(), width="stretch",
+                               help="Live words per section of a Notion page, against your limit. Opens in its own tab.")
             with st.container(key="tg_dailies"):
                 render_dailies(state)
             _sec("tg_h_team", "Your team", "car, crew, season")
