@@ -20,7 +20,7 @@ def _js(*names):
     for node in ast.parse(open(os.path.join(ROOT, "app.py"), encoding="utf-8").read()).body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             n = node.targets[0].id
-            if n in ("TIMER_CORE_JS", "LIVE_VIEW_JS", "LIVE_JS", "ALERTS_JS"):
+            if n in ("TIMER_FACE_JS", "TIMER_CORE_JS", "LIVE_VIEW_JS", "LIVE_JS", "ALERTS_JS"):
                 env[n] = eval(compile(ast.Expression(node.value), "app.py", "eval"), {}, env)
     return [env[n] for n in names]
 

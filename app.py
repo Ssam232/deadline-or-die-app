@@ -7452,8 +7452,14 @@ def track_for(tm: dict) -> dict:
 # ── one clock everywhere: the big ring, the floating mini, the pop-out window and the browser tab title ──
 # Plain JS (no f-string): dodTick(state, now) → what to show. The pop-out manager is injected into the page
 # itself once, so it outlives Streamlit's reruns and keeps the pop-out window and tab title ticking.
-TIMER_CORE_JS = r"""
+# dodFace: the number a paused clock holds, i.e. exactly what it read the moment before the pause (flow: time in, not
+# time left to the 4 h ceiling; past a stint, a break or the flag: the +overrun). Shared with the big ring below.
+TIMER_FACE_JS = r"""
 function dodMMSS(ms){var a=Math.floor(Math.abs(ms)/1000);return String(Math.floor(a/60)).padStart(2,'0')+':'+String(a%60).padStart(2,'0');}
+function dodFace(fl,ph,gate,e,wall,over,left){
+ return fl?dodMMSS(e*60000):gate?'+'+dodMMSS(over*60000):ph==='done'?'+'+dodMMSS((e-wall)*60000):dodMMSS(left);}
+"""
+TIMER_CORE_JS = TIMER_FACE_JS + r"""
 function dodTick(s,now){
  now=now+(s.OFF||0);
  var e=Math.max(0,(now-s.S-s.PT-(s.PA?now-s.PA:0)+s.SK)/60000),W=s.W,B=s.B,T=s.T;
@@ -7465,7 +7471,7 @@ function dodTick(s,now){
   if(n_>m_){if(e>=n_*c_){gate='pitout';over=e-n_*c_;wd=n_*W;}}
   else if(e>=n_*c_+W&&(n_+1)*W<T){gate='pitin';over=e-n_*c_-W;wd=(n_+1)*W;}}
  var o={frac:s.FL?(e%25)/25:wd/T,color:s.ACC,ph:gate||ph,due:!!(s.FL&&e>=s.CHK),left:left,over:over,e:e,wd:wd};
- if(s.PA){o.time=s.FL?dodMMSS(e*60000):dodMMSS(left);o.line='Paused '+dodMMSS(now-s.PA);o.color='#8b909c';}
+ if(s.PA){o.time=dodFace(s.FL,ph,gate,e,s.WALL,over,left);o.line='Paused '+dodMMSS(now-s.PA);o.color='#8b909c';}
  else if(s.FL){o.time=dodMMSS(e*60000);o.line=e>=s.CHK?'🌊 Check-in: still flowing?':'🌊 Flow · check-in at '+s.CHK+' min';
    if(e>=s.CHK)o.color='#29e3ff';}
  else if(gate==='pitin'){o.time='+'+dodMMSS(over*60000);o.line='🔧 Box, box: tap Pit in';o.color='#f5c518';}
@@ -8012,6 +8018,7 @@ function beep(n){{try{{ac=ac||new (window.AudioContext||window.webkitAudioContex
  for(let i=0;i<n;i++){{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=n>1?660:880;
  o.connect(g);g.connect(ac.destination);g.gain.value=.15;o.start(ac.currentTime+i*.25);o.stop(ac.currentTime+i*.25+.18);}}}}catch(e){{}}}}
 function mmss(ms){{const a=Math.floor(Math.abs(ms)/1000);return String(Math.floor(a/60)).padStart(2,'0')+':'+String(a%60).padStart(2,'0');}}
+{TIMER_FACE_JS}
 function eff(now){{return Math.max(0,(now-S-PT-(PA?now-PA:0)+SK)/60000);}}
 function wdone(e){{if(!W||!B)return e;const c=W+B;return Math.floor(e/c)*W+Math.min(e%c,W);}}
 function put(q){{car.setAttribute('transform','translate('+q[0]+','+q[1]+') rotate('+(q[2]*180/Math.PI)+') scale(.85)');}}
@@ -8039,7 +8046,7 @@ function frame(){{
  if(sec!==shown){{shown=sec;
   const t=document.getElementById('t'),p=document.getElementById('p'),s=document.getElementById('s');
   const blk=W&&B?Math.min(TICKS.length+1,Math.floor(e/(W+B))+1):1,stints=TICKS.length+1;
-  if(PA){{t.textContent=mmss(left);t.style.fill='#8b909c';trail.style.stroke='#5b6070';
+  if(PA){{t.textContent=dodFace(FL,ph,gate,e,WALL,over,left);t.style.fill='#8b909c';trail.style.stroke='#5b6070';
     p.textContent='🟡 Yellow flag';s.textContent='Paused '+mmss(now-PA)+' · retires the car at '+LIM+':00';}}
   else if(gate==='pitin'){{t.textContent='+'+mmss(over*60000);t.style.fill='#f5c518';trail.style.stroke=ACC;
     p.textContent='🔧 Box, box';s.textContent='Stint done. Pit in when you’re ready: the break starts then.';}}
