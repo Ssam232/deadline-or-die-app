@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Word budget</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@700&family=Inter:wght@400;600&display=swap">
+<style>
+/* Tokens as in design.py: 1.25 type ratio, 8 px spacing, neutrals tinted toward the track blue, one accent. */
+:root{--bg:#14171d;--panel:#1b1f28;--line:#2c313c;--ink:#eef0f4;--ink-2:#c3c8d2;--muted:#a0a8b7;--y:#f5c518;--ok:#2ec4b6;
+  --over:#e5484d;--over-ink:#ff8a83;--track:#2a2f3a;
+  --display:'Titillium Web','Saira Semi Condensed',system-ui,sans-serif;--body:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --ease:cubic-bezier(.2,.7,.2,1)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;padding:0;background:transparent;color:var(--ink);font:400 16px/1.5 var(--body);-webkit-font-smoothing:antialiased}
+#app{max-width:760px;margin:0 auto;padding:4px 12px 24px}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer;min-height:44px;border-radius:9px}
+:focus-visible{outline:2px solid var(--y);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.docs{display:flex;gap:8px;flex-wrap:wrap;flex:1;min-width:0}
+.doc{padding:0 16px;border:1px solid var(--line);color:var(--ink-2);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  transition:background-color .16s,color .16s,border-color .16s}
+.doc[aria-pressed=true]{background:rgba(245,197,24,.12);border-color:var(--y);color:var(--ink);font-weight:600}
+.icon{width:44px;height:44px;display:inline-grid;place-items:center;color:var(--muted);flex:none;transition:color .14s,background-color .14s}
+.icon svg{width:22px;height:22px;fill:currentColor;display:block}
+.live{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:.8rem;min-height:44px}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}.live.on i{background:var(--ok)}.live.bad i{background:var(--over)}
+.total{padding:0 0 16px;border-bottom:1px solid var(--line)}
+.line{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.big{font:700 3.05rem/1.1 var(--display)}.mid{font:700 1.953rem/1.1 var(--display)}
+.of{color:var(--muted);font-size:1.25rem}
+.say{margin-left:auto;font-weight:600;color:var(--ink-2)}
+.say.ok,.st.ok{color:var(--ok)}.say.over,.st.over{color:var(--over-ink)}
+.bar{position:relative;height:8px;border-radius:99px;background:var(--track);overflow:hidden;margin-top:8px}
+.bar b{position:absolute;inset:0;background:var(--y);transform:scaleX(0);transform-origin:0 50%;transition:transform .22s var(--ease),background-color .22s}
+.bar.ok b{background:var(--ok)}.bar.over b{background:var(--over)}
+.bar u{position:absolute;left:80%;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink)}
+.now{padding:8px 0 16px;border-bottom:1px solid var(--line);min-height:104px}
+.now .k{color:var(--muted);font-size:.8rem;margin:0 0 4px}
+.now .t{font-weight:600;overflow-wrap:anywhere}
+.grp{display:flex;align-items:center;gap:8px;margin-top:16px;color:var(--ink-2)}
+.grp h2{font:700 1.25rem/1.2 var(--display);margin:0;flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ink)}
+.row{padding:2px 0 8px;border-bottom:1px solid rgba(255,255,255,.06);transition:background-color .22s}
+.row.hot{background:linear-gradient(90deg,rgba(245,197,24,.08),transparent 70%)}
+.row .line{align-items:center;flex-wrap:nowrap}.row .bar{margin-top:0}.row .icon,.grp .icon{margin-right:-11px}
+.row .t{flex:1;min-width:0;overflow-wrap:anywhere}
+.cnt{display:flex;align-items:center;white-space:nowrap}.cnt .w{font-weight:600;min-width:3ch;text-align:right}.cnt .sl{color:var(--muted);padding:0 0 0 6px}
+.st{width:84px;text-align:right;font-size:.8rem;color:var(--ink-2);flex:none}
+.row.off .t,.row.off .w,.grp.off h2{color:var(--muted);font-weight:400;text-decoration:line-through;text-decoration-thickness:1px}
+input.n{width:58px;height:44px;padding:0 6px;background:transparent;border:1px solid transparent;border-radius:9px;color:var(--ink-2);
+  font-variant-numeric:tabular-nums;transition:border-color .14s,background-color .14s}
+input.n::placeholder{color:var(--ink-2);opacity:1}
+input.n.mine{color:var(--ink);font-weight:600;text-decoration:underline;text-decoration-color:var(--y);text-underline-offset:4px}
+input.n:focus{border-color:var(--y);background:var(--bg);outline:0}
+#cap{width:76px;font-size:1.25rem;color:var(--ink-2)}
+@media (hover:hover){input.n:hover{border-color:var(--line)}.icon:hover,.ghost:hover{color:var(--ink);background:rgba(255,255,255,.05)}.doc:hover{color:var(--ink)}}
+.note{color:var(--muted);font-size:.8rem;margin:16px 0 0;max-width:68ch}
+.err{color:var(--over-ink);margin:8px 0 0;max-width:68ch}
+.foot{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.ghost{color:var(--muted);padding:0 12px;margin-left:-12px;font-size:.8rem}
+/* setup */
+.setup h1,.pick h1{font:700 1.953rem/1.15 var(--display);margin:8px 0 8px}
+.setup p,.pick p{color:var(--ink-2);margin:0 0 24px;max-width:62ch}
+.setup .err{color:var(--over-ink);font-size:.8rem;margin:4px 0 0}
+.f{display:block;margin:0 0 16px}.f span{display:block;font-weight:600;margin-bottom:4px}.f small{display:block;color:var(--muted);font-size:.8rem;margin-top:4px}
+.f input{width:100%;height:48px;padding:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:9px}
+.f input:focus{border-color:var(--y);outline:0}.f.short input{max-width:160px}
+.go{background:var(--y);color:#15130a;font-weight:600;padding:0 24px;height:48px;transition:opacity .14s}.go:disabled{opacity:.6;cursor:default}
+.part{display:flex;width:100%;gap:16px;align-items:center;text-align:left;padding:8px 0;border-bottom:1px solid var(--line);border-radius:0}
+.part span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.part .num{color:var(--muted)}
+@media (hover:hover){.part:hover span:first-child{color:var(--y)}}
+.toast{position:fixed;left:50%;top:12px;transform:translate(-50%,0);background:#262b36;border:1px solid var(--line);border-radius:12px;
+  padding:4px 8px 4px 16px;display:flex;align-items:center;gap:8px;z-index:9;animation:tin .22s var(--ease)}
+.toast button{color:var(--y);font-weight:600;padding:0 12px}
+.sk{height:44px;border-radius:9px;background:var(--panel);margin:0 0 12px;animation:pulse 1.2s ease-in-out infinite}
+.pop{animation:pop .22s var(--ease)}.shake{animation:shake .24s}.reveal{animation:rev .3s var(--ease)}
+.shim{background:linear-gradient(90deg,#8a7a35 0 35%,#15130a 50%,#8a7a35 65%) 0 0/220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shim 1.3s linear infinite}
+@keyframes pop{from{transform:translateY(7px);opacity:.2}}@keyframes tin{from{transform:translate(-50%,-14px);opacity:0}}
+@keyframes rev{from{transform:translateY(6px);opacity:0}}@keyframes pulse{50%{opacity:.5}}@keyframes shim{from{background-position:120% 0}to{background-position:-100% 0}}
+@keyframes shake{25%{transform:translateX(-6px)}50%{transform:translateX(5px)}75%{transform:translateX(-3px)}}
+.big,.mid,.w{display:inline-block}
+@media (max-width:520px){.big{font-size:2.441rem}.row .line{flex-wrap:wrap;row-gap:0}.row .t{flex:1 0 calc(100% - 52px);order:0}.row .icon{order:1}
+  .cnt{order:2}.row .st{order:3;margin-left:auto;width:auto}.cnt .w{min-width:0}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}
+  .shim{background:none;color:inherit}}
+</style></head>
+<body><div id="app"></div>
+<script>
+// ✍️ Word budget panel. Python answers one question at a time ("what does this page hold right now?"); this side keeps
+// the clock, your targets (localStorage, this browser only) and the drawing. Nothing here can write to Notion or the game.
+"use strict";
+const STORE = "dodWords", BUSY = 5000, QUIET = 15000, QUIET_AFTER = 120000, LOST = 25000;
+const ICON = {
+  add: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z",
+  close: "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
+  on: "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z",
+  off: "M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z"};
+const ERR = {
+  no_token: "The app has no Notion key here, so it can't read the page. Add NOTION_TOKEN to its secrets.",
+  token: "Notion turned the app's key away. Check NOTION_TOKEN in the app's secrets.",
+  access: "The app can't open that page. In Notion, press ••• at the top right of the page, then Connections, and add the Deadline or Die one.",
+  link: "That isn't a Notion page link. In Notion, press Share, then Copy link, and paste it here.",
+  section: "That section isn't on the page any more. If you renamed it, pick it again.",
+  busy: "Notion asked for a short break. Reading again soon.", slow: "Notion didn't answer. Trying again."};
+const app = document.getElementById("app");
+const post = (type, extra) => window.parent.postMessage(Object.assign({isStreamlitMessage: true, type}, extra), "*");
+const fmt = n => n.toLocaleString("en-CA");
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+function h(tag, props, ...kids) {  // small element builder: text always goes in as text, never as HTML
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k in e && k !== "list" && k !== "for") e[k] = v; else e.setAttribute(k, v);
+  }
+  e.append(...kids.flat().filter(x => x != null && x !== false));
+  return e;
+}
+function icon(name) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS(s.namespaceURI, "path");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); p.setAttribute("d", ICON[name]); s.append(p); return s;
+}
+
+// ── what's remembered ──
+let S = {v: 1, cur: null, docs: []};
+try { const x = JSON.parse(localStorage.getItem(STORE)); if (x && Array.isArray(x.docs)) S = x; } catch (e) {}
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} };
+const cur = () => S.docs.find(d => d.id === S.cur) || S.docs[0] || null;
+const newDoc = d => Object.assign({id: uid(), name: "", page: "", block: "", section: "", cap: 0, targets: {}, off: {}}, d);
+const same = (a, b) => a.page === b.page && (a.block || "") === (b.block || "") &&
+  (a.section || "").toLowerCase() === (b.section || "").toLowerCase();
+
+// ── the clock ──
+let mode = "track", draft = null, tree = null, hot = null, problem = null, waiting = null, timer = 0;
+let lastGood = 0, lastChange = 0, holdUntil = 0, drawn = "", stale = false, presetDone = false, parts = null, prev = new Map();
+
+function ask(d) {
+  clearTimeout(timer);
+  waiting = {t: Date.now() + "-" + uid(), at: Date.now(), doc: d.id};
+  post("streamlit:setComponentValue", {dataType: "json",
+    value: {t: waiting.t, doc: d.id, page: d.page, block: d.block || "", section: d.section || ""}});
+  timer = setTimeout(tick, LOST);  // no answer (the server restarted, the laptop slept): ask again
+}
+function plan() {
+  clearTimeout(timer);
+  if (mode !== "track" || document.hidden) return;
+  const gap = Date.now() - lastChange < QUIET_AFTER ? BUSY : QUIET;
+  timer = setTimeout(tick, Math.max(gap, holdUntil - Date.now()));
+}
+function tick() {
+  const d = mode === "track" ? cur() : null;
+  if (d && !document.hidden) ask(d);
+  live();
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { lastChange = Date.now(); tick(); } else live(); });
+
+function open(d) { S.cur = d ? d.id : null; save(); mode = d ? "track" : "setup"; tree = null; hot = null; problem = null; prev = new Map(); drawn = "";
+  lastChange = Date.now(); holdUntil = 0; draw(); if (d) tick(); }
+
+window.addEventListener("message", ev => {
+  const m = ev.data || {};
+  if (m.type !== "streamlit:render") return;
+  const a = m.args || {}, p = a.preset;
+  if (!presetDone) {  // a link that carries a page (?words=1&p=…): add it once, or go back to it with your own targets kept
+    presetDone = true;
+    if (p && (p.page || p.block)) {
+      let d = S.docs.find(x => same(x, p));
+      if (!d) { d = newDoc({name: p.name || p.section || "Page", page: p.page, block: p.block, section: p.section, cap: p.cap || 0}); S.docs.push(d); }
+      S.cur = d.id; save();
+    }
+    open(cur());
+    return;
+  }
+  const r = a.data;
+  if (r && waiting && r.t === waiting.t) { waiting = null; got(r); }
+});
+
+function got(r) {
+  if (mode === "reading") return gotDraft(r);
+  const d = cur();
+  if (mode !== "track" || !d || r.doc !== d.id) return;
+  if (r.ok) {
+    if (tree) carry(d, tree, r.tree);
+    const first = !tree;
+    tree = r.tree; tree.cut = r.cut; problem = null; lastGood = Date.now();
+    const now = new Map(); walk(tree, n => now.set(n.k, n.kids.length ? n.own : n.w));
+    if (!first) {  // the section you're in is the one that just moved most
+      let best = 0;
+      for (const [k, w] of now) { const by = Math.abs(w - (prev.has(k) ? prev.get(k) : w)); if (by > best) { best = by; hot = k; } }
+      if (best) lastChange = Date.now();
+    }
+    prev = now;
+  } else {
+    problem = r.error;
+    if (r.wait) holdUntil = Date.now() + r.wait * 1000;
+    if (r.error === "section" && r.tree) parts = r.tree;
+  }
+  draw(); plan();
+}
+
+const walk = (n, f, depth = 0) => { f(n, depth); n.kids.forEach(c => walk(c, f, depth + 1)); };
+function carry(d, a, b) {  // you renamed one section while writing: its target and its "left out" mark go with it
+  const ka = [], kb = []; walk(a, n => ka.push(n.k)); walk(b, n => kb.push(n.k));
+  if (ka.length !== kb.length) return;
+  const i = ka.findIndex((k, j) => k !== kb[j]);
+  if (i < 0 || kb.includes(ka[i]) || ka.includes(kb[i])) return;
+  const from = ka[i], to = kb[i], move = k => k === from ? to : k.startsWith(from + "›") ? to + k.slice(from.length) : k;
+  if (ka.some((k, j) => move(k) !== kb[j])) return;
+  for (const o of [d.targets, d.off]) for (const k of Object.keys(o)) if (move(k) !== k) { o[move(k)] = o[k]; delete o[k]; }
+  if (hot) hot = move(hot);
+  prev = new Map([...prev].map(([k, w]) => [move(k), w])); save();
+}
+
+// ── the sums ──
+function sums(d) {
+  const rows = [], leaves = [];
+  (function go(n, depth, out) {
+    out = out || !!d.off[n.k];
+    if (n.kids.length) {
+      const g = {type: "grp", n, depth, off: out, top: n === tree}; rows.push(g);
+      if (n.own) rows.push({type: "loose", n, depth, off: out, w: n.own});
+      n.kids.forEach(c => go(c, depth + 1, out));
+    } else { const x = {type: "leaf", n, depth, off: out, w: n.w, mine: d.targets[n.k] > 0}; rows.push(x); leaves.push(x); }
+  })(tree, 0, false);
+  const total = rows.reduce((s, r) => s + (r.off || r.type === "grp" ? 0 : r.w), 0);
+  const inn = leaves.filter(x => !x.off), mine = inn.filter(x => x.mine), rest = inn.filter(x => !x.mine);
+  const fixed = mine.reduce((s, x) => s + d.targets[x.n.k], 0);
+  mine.forEach(x => x.target = d.targets[x.n.k]);
+  if (d.cap) {  // whatever you haven't set by hand shares what's left of the limit, to the word
+    const left = Math.max(0, d.cap - fixed), each = rest.length ? Math.floor(left / rest.length) : 0;
+    rest.forEach((x, i) => x.target = each + (i < left - each * rest.length ? 1 : 0));
+  }
+  rows.filter(r => r.type === "grp").forEach(g => {
+    g.w = 0; g.target = 0;
+    const sub = new Set(); walk(g.n, n => sub.add(n.k));
+    rows.forEach(r => { if (r.type !== "grp" && !r.off && sub.has(r.n.k)) { g.w += r.w; g.target += r.target || 0; } });
+  });
+  return {rows, total, cap: d.cap || fixed, over: d.cap ? fixed - d.cap : 0};
+}
+function verdict(w, target) {
+  if (!target) return ["", ""];
+  if (w > target) return ["over", fmt(w - target) + " over"];
+  if (!w) return ["", "Empty"];
+  if (w >= target * .9) return ["ok", "On target"];
+  return ["", fmt(target - w) + " left"];
+}
+
+// ── drawing ──
+const put = (e, v, anim = true) => { v = String(v); if (e.textContent === v) return; const was = e.textContent; e.textContent = v;
+  if (anim && was) { e.classList.remove("pop"); void e.offsetWidth; e.classList.add("pop"); } };
+const setBar = (e, w, target, cls) => { e.className = "bar " + cls; e.hidden = !target; e.firstChild.style.transform = `scaleX(${target ? Math.min(1, w / (target * 1.25)) : 0})`; };
+const bar = () => h("div", {className: "bar", hidden: true}, h("b"), h("u"));
+const int = s => { const n = parseInt(String(s).replace(/[^\d]/g, ""), 10); return n > 0 ? Math.min(n, 9999999) : 0; };
+function numBox(label, get, set) {
+  const i = h("input", {className: "n num", type: "text", inputMode: "numeric", autocomplete: "off", "aria-label": label, title: label});
+  i.addEventListener("focus", () => i.select());
+  i.addEventListener("keydown", e => { if (e.key === "Enter") i.blur(); if (e.key === "Escape") { i.value = get() || ""; i.blur(); } });
+  i.addEventListener("blur", () => { const v = int(i.value); if (v !== (get() || 0)) { set(v); save(); } draw(); });
+  return i;
+}
+let R = null;  // the live elements of the current drawing
+
+function draw() {
+  if (mode === "setup" || mode === "reading") return drawSetup();
+  if (mode === "pick") return drawPick();
+  const d = cur();
+  if (!d) { mode = "setup"; return drawSetup(); }
+  if (!tree) { drawn = ""; return drawWait(d); }
+  const m = sums(d), sig = JSON.stringify([d.id, S.docs.map(x => [x.id, x.name]), m.rows.map(r => [r.type, r.n.k, r.n.t, r.off, r.depth])]);
+  if (sig !== drawn) {
+    if (R && drawn && document.activeElement && document.activeElement.tagName === "INPUT" && app.contains(document.activeElement)) {
+      stale = true; return;  // you're typing a target: redraw the list once you're done
+    }
+    build(d, m); drawn = sig;
+  }
+  stale = false; fill(d, m); live();
+}
+function topBar(d) {
+  return h("div", {className: "top"},
+    h("div", {className: "docs", role: "group", "aria-label": "Pages you track"},
+      S.docs.map(x => h("button", {className: "doc", "aria-pressed": String(x === d), title: x.name, onclick: () => x !== cur() || mode !== "track" ? open(x) : 0}, x.name)),
+      h("button", {className: "icon", title: "Track another page", "aria-label": "Track another page", onclick: () => { mode = "setup"; draft = null; problem = null; clearTimeout(timer); draw(); }}, icon("add"))),
+    h("span", {className: "live", role: "status"}, h("i"), h("span", {}, "Reading")));
+}
+function build(d, m) {
+  R = {rows: new Map()};
+  R.big = h("span", {className: "big num"}); R.say = h("span", {className: "say num"}); R.bar = bar();
+  R.cap = numBox("Word limit for the whole piece", () => d.cap, v => d.cap = v); R.cap.id = "cap";
+  R.nowK = h("p", {className: "k"}); R.nowT = h("div", {className: "t"}); R.nowW = h("span", {className: "mid num"});
+  R.nowOf = h("span", {className: "of num"}); R.nowSay = h("span", {className: "say num"}); R.nowBar = bar();
+  R.nowLine = h("div", {className: "line"}, R.nowW, R.nowOf, R.nowSay);
+  R.err = h("p", {className: "err", role: "alert", hidden: true}); R.warn = h("p", {className: "err", hidden: true});
+  const eye = (r, inherited) => inherited ? h("span", {className: "icon"}) : h("button", {className: "icon", "aria-pressed": String(!!r.off),
+    title: r.off ? "Count this section" : "Leave out of the count", "aria-label": (r.off ? "Count " : "Leave out ") + (r.n.t || "this section"),
+    onclick: () => { r.off ? delete d.off[r.n.k] : d.off[r.n.k] = 1; save(); draw(); }}, icon(r.off ? "off" : "on"));
+  const list = m.rows.map((r, i) => {
+    const pad = {style: `padding-left:${Math.min(3, Math.max(0, r.depth - 2)) * 16}px`}, inherited = r.off && !d.off[r.n.k];
+    if (r.type === "grp") {
+      if (r.top) return null;  // the piece itself: its total is already at the top
+      const c = h("span", {className: "num"}), e = h("div", {className: "grp" + (r.off ? " off" : ""), ...pad}, h("h2", {}, r.n.t || "Untitled"), c, eye(r, inherited));
+      R.rows.set(i, {c}); return e;
+    }
+    const w = h("span", {className: "w num"}), st = h("span", {className: "st num"}), b = bar();
+    const loose = r.type === "loose", name = loose ? `Outside any section${r.n.t ? ` in ${r.n.t}` : ""}` : r.n.t || (r.depth ? "Untitled" : "All of it");
+    const box = loose || r.off ? null : numBox(`Target for ${name}`, () => d.targets[r.n.k], v => { v ? d.targets[r.n.k] = v : delete d.targets[r.n.k]; });
+    const e = h("div", {className: "row" + (r.off ? " off" : ""), ...pad}, h("div", {className: "line"}, h("span", {className: "t"}, name),
+      h("span", {className: "cnt"}, w, box && h("span", {className: "sl"}, "/"), box), st, loose || !r.depth ? h("span", {className: "icon"}) : eye(r, inherited)), b);
+    R.rows.set(i, {w, st, b, box, e}); return e;
+  });
+  app.replaceChildren(topBar(d),
+    h("section", {className: "total", "aria-label": "Whole piece"}, h("div", {className: "line"}, R.big, h("span", {className: "of"}, "/"), R.cap, h("span", {className: "of"}, "words"), R.say), R.bar, R.err, R.warn),
+    h("section", {className: "now", "aria-label": "Section you're writing"}, R.nowK, R.nowT, R.nowLine, R.nowBar),
+    h("div", {}, list),
+    h("p", {className: "note"}, "Counted the way Word does. Section titles aren't counted. Click a target to set your own, or empty it to share what's left of the limit evenly."),
+    h("div", {className: "foot"}, h("button", {className: "ghost", onclick: () => remove(d)}, "Stop tracking this page")));
+}
+function fill(d, m) {
+  const typing = document.activeElement;
+  put(R.big, fmt(m.total)); if (typing !== R.cap) R.cap.value = d.cap || ""; R.cap.placeholder = m.cap && !d.cap ? fmt(m.cap) : "limit";
+  let [cls, say] = verdict(m.total, m.cap); if (m.cap && !m.total) say = fmt(m.cap) + " left"; if (cls === "ok") say = fmt(m.cap - m.total) + " left";
+  R.say.className = "say num " + cls; put(R.say, say, false); setBar(R.bar, m.total, m.cap, cls);
+  R.err.hidden = !problem; if (problem) { R.err.textContent = ERR[problem] || ERR.slow;
+    if (problem === "section" && parts) R.err.append(" ", h("button", {className: "ghost", onclick: () => { draft = {...d}; mode = "pick"; draw(); }}, "Pick the section")); }
+  R.warn.hidden = !(m.over > 0) && !(tree && tree.cut);
+  R.warn.textContent = m.over > 0 ? `The targets you set add up to ${fmt(m.over)} more than the limit.` : "This page is too long for Notion to send whole, so the count is short.";
+  let now = null;
+  m.rows.forEach((r, i) => {
+    const x = R.rows.get(i); if (!x) return;
+    if (r.type === "grp") return put(x.c, r.off ? "Not counted" : r.target ? `${fmt(r.w)} / ${fmt(r.target)}` : fmt(r.w), false);
+    const [c, s] = r.off ? ["", "Not counted"] : r.type === "loose" ? ["", "No target"] : verdict(r.w, r.target);
+    put(x.w, fmt(r.w)); put(x.st, s, false); x.st.className = "st num " + c; setBar(x.b, r.w, r.off ? 0 : r.target, c);
+    if (x.box) { if (typing !== x.box) x.box.value = r.mine ? r.target : ""; x.box.placeholder = r.target != null ? String(r.target) : "set"; x.box.classList.toggle("mine", !!r.mine); }
+    const is = r.n.k === hot; x.e.classList.toggle("hot", is); if (is) now = r;
+  });
+  R.nowLine.hidden = !now; R.nowBar.hidden = !now;
+  R.nowK.textContent = now ? "Writing now" : "Start typing in Notion. The section you're in shows up here.";
+  put(R.nowT, now ? now.type === "loose" ? "Outside any section" : now.n.t || "All of it" : "", false);
+  if (now) { const [c, s] = now.off ? ["", "Not counted"] : verdict(now.w, now.target); put(R.nowW, fmt(now.w));
+    R.nowOf.textContent = now.target ? `/ ${fmt(now.target)}` : "words"; put(R.nowSay, c === "ok" ? `On target, ${fmt(now.target - now.w)} left` : s, false);
+    R.nowSay.className = "say num " + c; setBar(R.nowBar, now.w, now.off ? 0 : now.target, c); }
+  try { parent.document.title = `${fmt(m.total)}${m.cap ? "/" + fmt(m.cap) : ""} · ${d.name}`; } catch (e) {}
+}
+function drawWait(d) {
+  R = null;
+  app.replaceChildren(topBar(d), problem ? h("div", {}, h("p", {className: "err", role: "alert"}, ERR[problem] || ERR.slow),
+      h("div", {className: "foot"}, problem === "section" && parts ? h("button", {className: "go", onclick: () => { draft = {...d}; mode = "pick"; draw(); }}, "Pick the section") : null,
+        h("button", {className: "ghost", style: "margin-left:0", onclick: () => remove(d)}, "Stop tracking this page")))
+    : h("div", {"aria-label": "Reading your page"}, [96, 72, 44, 44, 44, 44].map(x => h("div", {className: "sk", style: `height:${x}px`}))));
+  live();
+}
+function live() {
+  const e = app.querySelector(".live"); if (!e) return;
+  const lost = lastGood && Date.now() - lastGood > LOST + QUIET;
+  const [c, t] = document.hidden ? ["", "Paused"] : problem === "busy" || problem === "slow" || (lost && tree) ? ["bad", "Reconnecting"] : problem ? ["bad", "Not reading"] : tree ? ["on", "Live"] : ["", "Reading"];
+  e.className = "live " + c; e.lastChild.textContent = t;
+}
+let toastTimer = 0;
+function toast(text, act, f) {
+  document.querySelectorAll(".toast").forEach(x => x.remove()); clearTimeout(toastTimer);
+  const t = h("div", {className: "toast", role: "status"}, text, h("button", {onclick: () => { t.remove(); f(); }}, act)); document.body.append(t);
+  toastTimer = setTimeout(() => t.remove(), 8000);
+}
+function remove(d) {
+  const i = S.docs.indexOf(d); S.docs.splice(i, 1); open(S.docs[0] || null);
+  toast(`Stopped tracking ${d.name}`, "Undo", () => { S.docs.splice(i, 0, d); open(d); });
+}
+
+// ── adding a page ──
+function drawSetup(err, field) {
+  const busy = mode === "reading", old = {}; app.querySelectorAll(".setup input").forEach(i => old[i.id] = i.value);
+  const had = document.activeElement && document.activeElement.id; R = null; drawn = "";
+  const f = (id, label, hint, extra) => h("label", {className: "f" + (id === "cap0" ? " short" : "")}, h("span", {}, label),
+    h("input", {id, autocomplete: "off", value: old[id] || "", disabled: busy, ...extra}), field === id ? h("p", {className: "err", role: "alert"}, err) : null, hint ? h("small", {}, hint) : null);
+  const form = h("form", {className: "setup" + (err ? "" : busy ? "" : " reveal"), onsubmit: e => { e.preventDefault(); start(); }},
+    h("h1", {}, "Track a page"),
+    h("p", {}, "See how many words each section holds while you write in Notion."),
+    f("link", "Notion link", "A page link, or Copy link to block on one heading to track only that part.", {type: "text", inputMode: "url"}),
+    f("cap0", "Word limit", "Shared evenly between the sections. You can change each one after.", {type: "text", inputMode: "numeric"}),
+    f("name", "Name", "Optional", {type: "text", maxLength: 60}),
+    h("div", {className: "foot"}, h("button", {className: "go", type: "submit", disabled: busy}, busy ? h("span", {className: "shim"}, "Reading the page") : "Track this page"),
+      S.docs.length && !busy ? h("button", {className: "ghost", type: "button", style: "margin-left:0", onclick: () => open(cur())}, "Cancel") : null));
+  app.replaceChildren(form);
+  if (field) { const i = document.getElementById(field); i.parentElement.classList.add("shake"); i.focus(); } else if (had && document.getElementById(had)) document.getElementById(had).focus();
+}
+function ids(link) {
+  const last = s => { const m = (s || "").replace(/-/g, "").match(/[0-9a-f]{32}/gi); return m ? m[m.length - 1].toLowerCase() : ""; };
+  const [a, b] = link.trim().split("#"), peek = /[?&]p=([0-9a-f]{32})/i.exec(a);
+  return {page: peek ? peek[1].toLowerCase() : last(a.split("?")[0]), block: last(b)};
+}
+function start() {
+  const v = id => document.getElementById(id).value.trim(), x = ids(v("link"));
+  if (!x.page) return drawSetup(ERR.link, "link");
+  draft = newDoc({...x, cap: int(v("cap0")), name: v("name")}); mode = "reading"; ask(draft); drawSetup();
+}
+function gotDraft(r) {
+  if (!r.ok) { mode = "setup"; return drawSetup(ERR[r.error] || ERR.slow, "link"); }
+  parts = r.tree;
+  if (draft.block || !parts.kids.length) return finish("", r.tree.t);
+  mode = "pick"; draw();
+}
+function drawPick() {
+  const list = [], keep = draft.id === (cur() || {}).id; walk(parts, (n, d) => { if (d && d < 4) list.push([n, d]); }); R = null; drawn = "";
+  app.replaceChildren(h("div", {className: "pick reveal"}, h("h1", {}, "Which part?"), h("p", {}, "Pick the part your word limit is for."),
+    h("button", {className: "part", onclick: () => finish("", "")}, h("span", {}, "The whole page"), h("span", {className: "num"}, fmt(parts.w) + " words")),
+    list.map(([n, d]) => h("button", {className: "part", style: `padding-left:${(d - 1) * 24}px`, onclick: () => finish(n.k, n.t)},
+      h("span", {}, n.t || "Untitled"), h("span", {className: "num"}, fmt(n.w) + " words"))),
+    h("div", {className: "foot"}, h("button", {className: "ghost", style: "margin-left:0", onclick: () => { if (keep || S.docs.length) open(cur()); else { mode = "setup"; draw(); } }}, "Cancel"))));
+}
+function finish(section, title) {
+  const old = S.docs.find(x => x.id === draft.id);
+  if (old) { old.section = section; return open(old); }
+  draft.section = section; draft.name = draft.name || title || "Page";
+  const twin = S.docs.find(x => same(x, draft));
+  if (twin) { if (draft.cap) twin.cap = draft.cap; return open(twin); }
+  S.docs.push(draft); open(draft);
+}
+
+new ResizeObserver(() => post("streamlit:setFrameHeight", {height: Math.max(420, Math.ceil(app.getBoundingClientRect().height) + 8)})).observe(app);
+post("streamlit:componentReady", {apiVersion: 1});
+</script></body></html>

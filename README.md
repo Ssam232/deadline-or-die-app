@@ -13,6 +13,7 @@ alarms.py           Exact-time alarms queued on ntfy (prayers, deadline countdow
 tracks.py           Real circuit outlines for the focus timer (bacinger/f1-circuits MIT; Nordschleife © OSM contributors, ODbL)
 nudges.py           Work-hour focus nudges with a ▶️ Start-the-timer button
 notify.py           ntfy push helper
+wordbudget.py       Live words per section of a Notion page (read-only)
 .github/workflows/nag.yml
 ```
 
@@ -265,6 +266,13 @@ python enforcer/enforcer.py --install   # runs silently at every login
 Settings → add `ZOTERO_USER_ID` + `ZOTERO_API_KEY` (zotero.org/settings/keys; give the key write access so finished papers get tagged `read`). Papers in your "To Read" collection show up as one-tap 45-min deep-work tasks, and in the 2 daily 🎯 suggestion pushes. Add the same two values as GitHub Actions secrets for the pushes.
 
 The 📚 Reading list tab shows papers in read order, each set to To read, Reading, Read or Dropped. The status is saved in Zotero as a tag (`reading`, `read`, `dropped`), and the paper moves to the matching folder (To Read, Read or Dropped) under LCR HCR CVxR. Read or dropped papers leave the suggestions. Ticking a paper only tracks it; coins still come from finishing its task with proof. Log → Stats counts papers read, in progress, still to read and dropped. Each paper shows its tags: click one to filter by it, and click it again to take the filter off. Sort and filter lets you sort by read order, year, title, author, question or subject, filter by question, subject, species, sex, type or year, and search. These come from Zotero tags such as `question:Q3 How does diet change muscle?`, and from the item's date. The read order comes from a `Read order: B07` line in the item's Extra field (A foundational, B core, C specialized, D niche).
+
+## ✍️ Word budget
+**Today → Word budget** (or `?words=1`) opens a small page to keep beside Notion while you write. It shows how many words each section holds against its share of the limit, and which section you're in.
+- Paste a page link and pick the part your limit is for, or paste a *Copy link to block* link to one heading. Sections are toggles, toggle headings and plain headings. The words inside count; the titles don't.
+- The limit is shared evenly. Click a target to set your own and the rest share what's left. The eye leaves a section out of the count (notes, references).
+- It asks Notion every 5 s while the words are moving, every 15 s after 2 quiet minutes, and not at all while its tab is hidden. That's one request each time, however long the page is (Notion allows about 3 a second).
+- Read-only: it never writes to Notion, and it stops before the game's save is loaded. Pages and targets are remembered in that browser. A link can carry a setup: `?words=1&p=<page id>&s=<section>&cap=<limit>&n=<name>`.
 
 ## 📱 No password every time
 Log in once per browser and it remembers the device (a year-long key in a cookie + local storage), so any link, a notification tap or the app waking from sleep goes straight in. A Home Screen web app counts as its own browser on iPhone, so log in there once too. Changing `APP_PASSWORD` logs every device out. Notifications sent by the app already carry the `?k=…` key; for the GitHub nagger's taps, put the Settings → 📱 Remember-me link in its `APP_URL` secret.
