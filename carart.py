@@ -519,6 +519,33 @@ def _z_at(p: dict, f: float) -> float:
     return best
 
 
+def _lip(p: dict, wx: float, wy: float, sill: float, r: float, close: bool = False) -> str:
+    """The edge of a wheel arch of radius r, from sill to sill. Cars with fully traced details (HUB_ARCH) have it
+    centred on the hub like the real thing; the others keep a half circle standing on the sill."""
+    if p.get("HUB_ARCH") or close:
+        d = math.sqrt(max(1, r * r - (sill - wy) ** 2))
+        return f"M{wx - d:.1f},{sill:.1f} A{r:.1f},{r:.1f} 0 1 1 {wx + d:.1f},{sill:.1f}" + (" Z" if close else "")
+    return f"M{wx - r:.1f},{sill:.1f} A{r:.1f},{r:.1f} 0 0 1 {wx + r:.1f},{sill:.1f}"
+
+
+def _skin(p: dict, P, f0: float, f1: float, under) -> str:
+    """A panel lying in the car's top surface from f0 back to f1: the outline itself above, under(f) metres deep below."""
+    fs = [f0 + (f1 - f0) * k / 14 for k in range(15)]
+    pts = [P(f, _z_at(p, f)) for f in fs] + [P(f, _z_at(p, f) - under(f)) for f in reversed(fs)]
+    return "M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in pts) + " Z"
+
+
+def _poly(P, pts: list) -> str:
+    return _spline([P(*r[:2]) + ("c",) for r in pts], closed=True)
+
+
+def _swan(P, f0: float, zt: float, zb) -> str:
+    """Side view of a swan-neck wing mount: a wide foot on the panel ahead of the blade, up and over, landing on its top."""
+    q = [(f0 - .14, zb(f0 - .14), "c"), (f0 - .1, zt - .1), (f0 - .05, zt + .04), (f0 + .05, zt + .1), (f0 + .16, zt + .095), (f0 + .23, zt + .02, "c"),
+         (f0 + .1, zt + .02, "c"), (f0 + .03, zt - .02), (f0, zt - .1), (f0 + .06, zb(f0 + .06), "c")]
+    return _spline([P(*r[:2]) + tuple(r[2:]) for r in q], closed=True)
+
+
 STYLE = "flat"  # "lit": soft 3D shading · "flat": clean banded vector paint · "line": blueprint line art
 
 
@@ -537,7 +564,9 @@ def _linework(p, P, u, rx, fx, arch, wy, sill, belt_y, front, rear, gt3, aero, c
     a_h, b_h, c_h, d_h = p["HEAD"]
     a_t, b_t, c_t, d_t = p["TAIL"]
     dlo_f = [q[0] for q in p["DLO"]]
-    if not proto:
+    for pts, w_, o_ in p.get("LINES", []):  # shut lines traced from photos, in place of the generic ones below
+        out.append(ink(_spline([P(*q) for q in pts]), w_, o_))
+    if not proto and not p.get("LINES"):
         # shoulder line: from the top of the tail lamp to the top of the headlamp, dipping just under the glass
         (sx0, sy0), (sx1, sy1) = P(a_t - .05, d_t - .03), P(b_h + .06, d_h - .02)
         out.append(ink(f'M{sx0:.1f},{sy0:.1f} C{sx0 + (sx1 - sx0) * .3:.1f},{belt_y + 5:.1f} {sx0 + (sx1 - sx0) * .7:.1f},'
@@ -561,16 +590,16 @@ def _linework(p, P, u, rx, fx, arch, wy, sill, belt_y, front, rear, gt3, aero, c
                        f'{rx - arch * .72:.1f},{wy - arch * .68:.1f}', .9, .6))
     # fender lip: a light edge just outside each arch, a crease line outside that
     for wx in (rx, fx):
-        out.append(f'<path d="M{wx - arch - 2.2:.1f},{sill:.1f} A{arch + 2.2:.1f},{arch + 2.2:.1f} 0 0 1 {wx + arch + 2.2:.1f},{sill:.1f}" '
+        out.append(f'<path d="{_lip(p, wx, wy, sill, arch + 2.2)}" '
                    f'fill="none" stroke="#fff" stroke-opacity=".2" stroke-width=".8"/>'
-                   f'<path d="M{wx - arch - 3.6:.1f},{sill:.1f} A{arch + 3.6:.1f},{arch + 3.6:.1f} 0 0 1 {wx + arch + 3.6:.1f},{sill:.1f}" '
+                   f'<path d="{_lip(p, wx, wy, sill, arch + 3.6)}" '
                    f'fill="none" stroke="#0b0c0e" stroke-opacity=".3" stroke-width=".7"/>')
     # rocker / side skirt between the arches
     out.append(ink(f'M{rx + arch + 1:.1f},{sill - 6:.1f} L{fx - arch - 1:.1f},{sill - 6.5:.1f}', .9, .6))
     if gt3 or aero >= 4 or p.get("WING", 0) >= 5:  # race cars: louvres over the front wheel, a dive plane ahead of it
         for k in range(4):
             f_ = p["FO"] - .22 + k * .13
-            x_, y_ = P(f_, _z_at(p, f_) - .05)
+            x_, y_ = P(f_, _z_at(p, f_) - (.095 if p.get("LINES") else .05))  # in the wing, below the bonnet's edge
             out.append(f'<path d="M{x_:.1f},{y_:.1f} l-3.2,3.4" stroke="#0b0c0e" stroke-opacity=".75" stroke-width="1.2" stroke-linecap="round"/>')
     out.append('</g>')
     return "".join(out)
@@ -605,6 +634,11 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
     fb, rb = out_pts[0], out_pts[-1]
     bottom = (f" Q{rb[0] + 1:.1f},{sill:.1f} {rb[0] + 9:.1f},{sill:.1f} L{rx - arch:.1f},{sill:.1f} A{arch:.1f},{arch:.1f} 0 0 1 {rx + arch:.1f},{sill:.1f}"
               f" L{fx - arch:.1f},{sill:.1f} A{arch:.1f},{arch:.1f} 0 0 1 {fx + arch:.1f},{sill:.1f} L{fb[0] - 9:.1f},{sill:.1f} Q{fb[0] - 1:.1f},{sill:.1f} {fb[0]:.1f},{fb[1]:.1f} Z")
+    if p.get("HUB_ARCH"):  # bumpers keep their own lower edges and the arches are cut round the hubs
+        def _cut(wx_, yl, yr):
+            dl, dr = (math.sqrt(max(1, arch ** 2 - (y_ - wy) ** 2)) for y_ in (yl, yr))
+            return f" L{wx_ - dl:.1f},{yl:.1f} A{arch:.1f},{arch:.1f} 0 1 1 {wx_ + dr:.1f},{yr:.1f}"
+        bottom = _cut(rx, rb[1], sill) + _cut(fx, sill, fb[1]) + " Z"
     body = top + bottom
     roof_y = GROUND - p["H"] * K
     belt_y = GROUND - p["BELT"] * K
@@ -641,7 +675,7 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
          f'<stop offset="1" stop-color="#000" stop-opacity=".0"/></linearGradient></defs>']
     # paint, then light and shadow clipped to the body: shoulder highlight band, lower-body shadow, a soft sweep
     for wx in (rx, fx):  # wheel wells: dark inside the arch, so the tyre sits in the body instead of floating
-        g.append(f'<circle cx="{wx:.1f}" cy="{wy:.1f}" r="{arch - .4:.1f}" fill="#060608"/>')
+        g.append(f'<path d="{_lip(p, wx, wy, sill, arch - .4, close=True)}" fill="#060608"/>')  # stops at the sill: nothing shows under a lowered car
     g.append(f'<path d="{body}" fill="url(#{u}b)"' + (f' filter="url(#{u}L)"' if style != "flat" else '') + '/>'
              f'<path d="{body}" fill="none" stroke="#0b0c0e" stroke-width="1.1" stroke-linejoin="round"/>'
              # the horizon: sky reflecting in the upper flanks, the ground in the lower ones, meeting at a soft line
@@ -659,25 +693,37 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
                 f'<path d="M{fx - arch - 4:.1f},{sill:.1f} Q{fx:.1f},{wy - arch - 7:.1f} {fx + arch + 4:.1f},{sill:.1f}" '
                 f'fill="none" stroke="#ffffff" stroke-opacity=".14" stroke-width="2.5"/>' if p.get("FLARE") or gt3 else "")
              + '</g>')
-    g.append(f'<path d="{top}" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-width=".9" transform="translate(0,1.6)"/>')
+    g.append(f'<path d="{top}" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-width=".9" transform="translate(0,1.6)"/>' if not p.get("HUB_ARCH") else
+             f'<g clip-path="url(#{u}c)"><path d="{top}" fill="none" stroke="#ffffff" stroke-opacity=".3" stroke-width="2.6"/>'
+             f'<path d="{top}" fill="none" stroke="#0b0c0e" stroke-width="1.1"/></g>')
     cl_y = belt_y + (sill - belt_y) * .42  # character line: a light edge over a soft shadow, front to rear
     g.append(f'<g clip-path="url(#{u}c)"><path d="M{rx + arch + 2:.1f},{cl_y + 1.5:.1f} Q{CX:.1f},{cl_y - 1.5:.1f} {fx - arch - 2:.1f},{cl_y - 3:.1f}" '
              f'stroke="#ffffff" stroke-opacity=".22" stroke-width="1" fill="none"/>'
              f'<path d="M{rx + arch + 2:.1f},{cl_y + 3:.1f} Q{CX:.1f},{cl_y:.1f} {fx - arch - 2:.1f},{cl_y - 1.5:.1f}" '
              f'stroke="#000" stroke-opacity=".22" stroke-width="1.4" fill="none"/></g>')
     for wx in (rx, fx):  # arch lip depth
-        g.append(f'<path d="M{wx - arch:.1f},{sill:.1f} A{arch:.1f},{arch:.1f} 0 0 1 {wx + arch:.1f},{sill:.1f}" fill="none" '
+        g.append(f'<path d="{_lip(p, wx, wy, sill, arch)}" fill="none" '
                  f'stroke="#000" stroke-opacity=".55" stroke-width="3"/>')
     # prototype fin and side pods
     if p.get("FIN"):
         fin = _spline([P(*r[:2]) + ("c",) for r in p["FIN"]], closed=True)
         g.append(f'<path d="{fin}" fill="{lo}" stroke="#0b0c0e" stroke-width="1"/>')
     # carbon roof (weight 2+)
-    if weight >= 2 and p.get("ROOF") and not p.get("OPEN"):
+    if weight >= 2 and p.get("ROOF") and p.get("LINES"):
+        g.append(f'<path d="{_skin(p, P, p["ROOF"][0], p["ROOF"][1], lambda f: .032)}" fill="#1d1e22"/>')
+    elif weight >= 2 and p.get("ROOF") and not p.get("OPEN"):
         (ax, ay), (bx, by) = P(p["ROOF"][0], _z_at(p, p["ROOF"][0]) - .01), P(p["ROOF"][1], _z_at(p, p["ROOF"][1]) - .01)
         g.append(f'<path d="M{ax:.1f},{ay + 1.5:.1f} L{bx:.1f},{by + 1.5:.1f}" stroke="#1d1e22" stroke-width="4" stroke-linecap="round"/>'
                  f'<path d="M{ax:.1f},{ay + 1:.1f} L{bx:.1f},{by + 1:.1f}" stroke="#ffffff" stroke-opacity=".18" stroke-width=".7" '
                  f'stroke-dasharray="2 1.4"/>')
+    # windscreen and rear hatch glass seen from the side, with the black cowl at the foot of the windscreen
+    if p.get("COWL"):
+        g.append(f'<path d="{_poly(P, p["COWL"])}" fill="#0b0c0f"/>')
+    for pane in p.get("GLASS", []):
+        d_ = _poly(P, pane)
+        g.append(f'<path d="{d_}" fill="url(#{u}g)" stroke="#0b0c0f" stroke-width="1.6" stroke-linejoin="round"/>'
+                 f'<path d="M{" L".join(f"{x:.1f},{y + 1.3:.1f}" for x, y in (P(*q) for q in pane[:len(pane) // 2]))}" fill="none" '
+                 f'stroke="#cfe2f5" stroke-opacity=".5" stroke-width=".7" stroke-linecap="round"/>')
     # glass with glare
     dlo = _spline([P(*r[:2]) + ("c",) for r in p["DLO"]], closed=True)
     g.append(f'<path d="{dlo}" fill="#0b0c0f" stroke="#0b0c0f" stroke-width="3.2" stroke-linejoin="round"/>'
@@ -695,9 +741,9 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
              + '</g>')
     # roll cage through the glass (weight 4+)
     if weight >= 4 and not p.get("OPEN"):
-        a_, b_ = P(p["DOORS"][0] + .25, 0)[0], P(p["DOORS"][-1] - .1, 0)[0]
-        g.append(f'<path d="M{a_:.1f},{belt_y:.1f} L{a_ - 10:.1f},{roof_y + 7:.1f} L{b_ + 8:.1f},{roof_y + 7:.1f} L{b_:.1f},{belt_y:.1f}" '
-                 f'stroke="#e5e5e5" stroke-width="1.5" fill="none" opacity=".75"/>')
+        a_, b_ = P(max(p["DOORS"][0] + .25, min(q[0] for q in p["DLO"]) + .14), 0)[0], P(p["DOORS"][-1] - .1, 0)[0]
+        g.append(f'<g clip-path="url(#{u}w)"><path d="M{a_:.1f},{belt_y:.1f} L{a_ - 10:.1f},{roof_y + 7:.1f} L{b_ + 8:.1f},{roof_y + 7:.1f} L{b_:.1f},{belt_y:.1f}" '
+                 f'stroke="#e5e5e5" stroke-width="1.5" fill="none" opacity=".75"/></g>')  # inside the cabin, so only through the glass
     if p.get("OPEN"):  # roadster: windscreen frame, seats, headrests, roll hoops behind them
         g.append(f'<path d="{dlo}" fill="none" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/>')
         h0, h1 = p["HOOPS"]
@@ -715,7 +761,7 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
                 return min(sill - 6, wy - (arch ** 2 - (x_ - wx) ** 2) ** .5 - 4)
         return sill - 6
     in_f = sorted(q[0] for q in p["INTAKE"]) if p.get("INTAKE") else None
-    for k_, f_ in enumerate(p["DOORS"]):
+    for k_, f_ in enumerate(p["DOORS"] if not p.get("LINES") else []):
         if in_f and in_f[0] - .03 < f_ < in_f[-1] + .03:
             f_ = in_f[0] - .03  # the door ends where the side intake starts
         x_ = P(f_, 0)[0]
@@ -728,18 +774,25 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
                  f'stroke-opacity=".55" stroke-width="1.4" fill="none"/><path d="M{x_ + 1.5:.1f},{y_ + 1:.1f} Q{x_ - 1.5:.1f},{(y_ + sill) / 2:.1f} '
                  f'{x_ + 2.5:.1f},{sill:.1f}" stroke="#fff" stroke-opacity=".12" stroke-width=".8" fill="none"/>')
     handles = [d_ - .25 for d_ in p["DOORS"][1:]] if p.get("DOORS4") else \
-        [p["DOORS"][1] - .25 if len(p["DOORS"]) > 1 else p["DOORS"][0] + .5]
+        [p.get("HANDLE", (0,))[0] or (p["DOORS"][1] - .25 if len(p["DOORS"]) > 1 else p["DOORS"][0] + .5)]
+    hy_ = P(0, p["HANDLE"][1])[1] if p.get("HANDLE") else belt_y + 6
     for hf in handles:  # one handle per door
         hx = P(hf, 0)[0]
-        g.append(f'<rect x="{hx:.1f}" y="{belt_y + 6:.1f}" width="10" height="2.4" rx="1.2" fill="#000" opacity=".45"/>'
-                 f'<rect x="{hx:.1f}" y="{belt_y + 6:.1f}" width="10" height=".9" rx=".45" fill="#fff" opacity=".22"/>')
+        g.append(f'<rect x="{hx:.1f}" y="{hy_:.1f}" width="10" height="2.4" rx="1.2" fill="#000" opacity=".45"/>'
+                 f'<rect x="{hx:.1f}" y="{hy_:.1f}" width="10" height=".9" rx=".45" fill="#fff" opacity=".22"/>')
     f_min = min(q[0] for q in p["DLO"])
     fa_, za_ = min((q for q in p["DLO"] if q[0] < f_min + .3), key=lambda q: q[1])[:2]  # mirror sits on the door at the foot of the A-pillar
     mx, my = P(fa_ + .14, za_ + .03)
     g.append(f'<path d="M{mx - 1:.1f},{my + 1.5:.1f} l5,-2" stroke="#0b0c0e" stroke-width="1.6"/>'
              f'<path d="M{mx + 2:.1f},{my - 1:.1f} l8.5,-3.4 q3.6,.2 2.8,4.4 l-9,2.8 q-2.6,-.6 -2.3,-3.8 Z" fill="url(#{u}b)" '
              f'stroke="#0b0c0e" stroke-width=".8"/><path d="M{mx + 3.2:.1f},{my - .6:.1f} l7.6,-3" stroke="#fff" stroke-opacity=".35" stroke-width=".7"/>')
-    if not p.get("PROTO"):
+    if p.get("FUEL"):  # square filler flap and side repeater where the photos have them
+        (x0_, y0_), (x1_, y1_) = P(p["FUEL"][1][0], p["FUEL"][0][1]), P(p["FUEL"][0][0], p["FUEL"][1][1])
+        qx, qy = P(*p["REPEATER"])
+        g.append(f'<rect x="{x0_:.1f}" y="{y0_:.1f}" width="{x1_ - x0_:.1f}" height="{y1_ - y0_:.1f}" rx="2.6" fill="none" '
+                 f'stroke="#0b0c0e" stroke-opacity=".6" stroke-width=".8"/>'
+                 f'<rect x="{qx - 2.4:.1f}" y="{qy - 1.3:.1f}" width="4.8" height="2.6" rx="1.2" fill="#ff9f1c" stroke="#0b0c0e" stroke-width=".5"/>')
+    elif not p.get("PROTO"):
         seam_x = [P(f_, 0)[0] for f_ in p["DOORS"]]
         cand = ([P(FO + WB + .12, 0)[0]] if p.get("DOORS4") else []) + [rx + arch + 9, rx + arch * .3, rx - arch * .3]
         fdx = next((x_ for x_ in cand if min(abs(x_ - sx_) for sx_ in seam_x) > 9), cand[0])  # fuel door clear of seams
@@ -763,13 +816,19 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
     fby = fb[1]
     # front intake / grille shadow and rear reflector, placed from the bumper heights
     gx, gy = P(0.02, 0.36)
-    g.append(f'<path d="M{gx - 26:.1f},{gy - 3:.1f} L{gx + 1:.1f},{gy - 2:.1f} L{gx:.1f},{gy + 8:.1f} L{gx - 30:.1f},{gy + 8:.1f} Z" fill="#0c0d10" opacity=".45"/>'
-             f'<path d="M{gx - 24:.1f},{gy:.1f} L{gx - 1:.1f},{gy + .5:.1f} M{gx - 26:.1f},{gy + 3:.1f} L{gx - 1:.1f},{gy + 3.5:.1f} '
+    if p.get("BUMPERLAMP"):  # no grille to see from the side on this one: the lamp set into the bumper instead
+        d_ = _poly(P, p["BUMPERLAMP"])
+        g.append(f'<path d="{d_}" fill="#c9d3de" stroke="#0b0c0e" stroke-width=".9" stroke-linejoin="round"/>'
+                 f'<path d="{d_}" fill="#ff9f1c" opacity=".28"/>')
+    else:
+        g.append(f'<path d="M{gx - 26:.1f},{gy - 3:.1f} L{gx + 1:.1f},{gy - 2:.1f} L{gx:.1f},{gy + 8:.1f} L{gx - 30:.1f},{gy + 8:.1f} Z" fill="#0c0d10" opacity=".45"/>'
+                 f'<path d="M{gx - 24:.1f},{gy:.1f} L{gx - 1:.1f},{gy + .5:.1f} M{gx - 26:.1f},{gy + 3:.1f} L{gx - 1:.1f},{gy + 3.5:.1f} '
              f'M{gx - 27:.1f},{gy + 6:.1f} L{gx - 1:.1f},{gy + 6.5:.1f}" stroke="#4a4e57" stroke-width=".7"/>'
              f'<path d="M{gx - 26:.1f},{gy - 3:.1f} L{gx + 1:.1f},{gy - 2:.1f} L{gx:.1f},{gy + 8:.1f} L{gx - 30:.1f},{gy + 8:.1f} Z" '
              f'fill="none" stroke="#0b0c0e" stroke-opacity=".6" stroke-width=".8"/>')
     bz = P(0, p["HEAD"][2] - .05)[1]  # bumper line: just under the lamps, round to the front arch
-    g.append(f'<g clip-path="url(#{u}c)">'
+    if not p.get("LINES"):
+        g.append(f'<g clip-path="url(#{u}c)">'
              f'<path d="M{front + 2:.1f},{bz:.1f} Q{(front + fx + arch) / 2:.1f},{bz + 2.5:.1f} {fx + arch + 1:.1f},{bz + 5:.1f}" '
              f'stroke="#000" stroke-opacity=".4" stroke-width=".9" fill="none"/>'
              f'<path d="M{front + 2:.1f},{bz + 1:.1f} Q{(front + fx + arch) / 2:.1f},{bz + 3.5:.1f} {fx + arch + 1:.1f},{bz + 6:.1f}" '
@@ -779,9 +838,30 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
              f'stroke="#000" stroke-opacity=".4" stroke-width=".9"/>'
              f'<rect x="{rear - 4:.1f}" y="{rb[1] - 4:.1f}" width="{rx - arch - rear + 4:.1f}" height="6" fill="#08090b" opacity=".4"/></g>')
     ex, ey = P(L - .02, 0.42)
-    g.append(f'<rect x="{ex + 1:.1f}" y="{ey:.1f}" width="7" height="2" rx="1" fill="#b3121f" opacity=".85"/>')
+    if not p.get("LINES"):
+        g.append(f'<rect x="{ex + 1:.1f}" y="{ey:.1f}" width="7" height="2" rx="1" fill="#b3121f" opacity=".85"/>')
     # engine: hood vents → stripe → bulge → carbon hood
-    if p.get("HOOD"):
+    if p.get("BONNET"):  # traced bonnet: its real edge is known, so upgrades fill the panel instead of lying on top as a bar
+        bl = p["BONNET"]
+        def _edge(f):  # depth of the bonnet panel at f
+            for (a, za), (b, zb) in zip(bl, bl[1:]):
+                if a <= f <= b:
+                    return max(.012, _z_at(p, f) - (za + (zb - za) * (f - a) / (b - a)))
+            return .012
+        hood_c = "#202124" if eng >= 5 else hi
+        if eng >= 5:
+            g.append(f'<g clip-path="url(#{u}c)"><path d="{_skin(p, P, bl[0][0], bl[-1][0], _edge)}" fill="{hood_c}"/></g>')
+        if eng >= 4:  # power bulge standing proud of the bonnet
+            (b0x, b0y), (b1x, b1y) = P(1.05, _z_at(p, 1.05)), P(.5, _z_at(p, .5))
+            g.append(f'<path d="M{b0x:.1f},{b0y + .8:.1f} Q{b0x + 5:.1f},{b0y - 1.4:.1f} {(b0x + b1x) / 2:.1f},{(b0y + b1y) / 2 - 2.6:.1f} '
+                     f'Q{b1x - 6:.1f},{b1y - 2.6:.1f} {b1x:.1f},{b1y + .8:.1f} Z" fill="{hood_c}" stroke="#0b0c0e" stroke-width=".9" stroke-linejoin="round"/>')
+        if eng >= 2:
+            vx, vy = P(.92, _z_at(p, .92) - .034)
+            g.append(f'<path d="M{vx:.1f},{vy:.1f} l7,1.5 M{vx + 9:.1f},{vy + 1.9:.1f} l7,1.7" stroke="{"#000" if eng >= 5 else dark}" stroke-width="1.3" stroke-linecap="round"/>')
+        if eng >= 5:
+            pts = [P(f, _z_at(p, f) - .012) for f in (.3 + .11 * k for k in range(9))]
+            g.append('<path d="M' + " L".join(f"{x:.1f},{y:.1f}" for x, y in pts) + '" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width=".7" stroke-dasharray="2 1.4"/>')
+    elif p.get("HOOD"):
         (h0x, h0y), (h1x, h1y) = P(p["HOOD"][0], _z_at(p, p["HOOD"][0])), P(p["HOOD"][1], _z_at(p, p["HOOD"][1]))
         if eng >= 2:
             mxh, myh = (h0x + h1x) / 2, (h0y + h1y) / 2
@@ -801,7 +881,13 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
     (hx0, hy0), (hx1, hy1) = P(b, d), P(a, c)
     hw, hh = hx1 - hx0, hy1 - hy0
     lamp = p.get("LAMP", "tall")
-    if lamp == "popup":  # closed pop-up covers: a seam on the nose, plus the small lamps in the bumper
+    if lamp == "shape":  # the lens as traced, set into the nose
+        d_ = _poly(P, p["HEADPTS"])
+        g.append(f'<ellipse cx="{(hx0 + hx1) / 2:.1f}" cy="{(hy0 + hy1) / 2:.1f}" rx="{hw * .7:.1f}" ry="{hh * .75:.1f}" fill="url(#{u}h)" opacity=".4"/>'
+                 f'<path d="{d_}" fill="#dfe8f2" stroke="#0b0c0e" stroke-width=".9" stroke-linejoin="round"/>'
+                 f'<circle cx="{hx1 - hw * .36:.1f}" cy="{hy0 + hh * .62:.1f}" r="1.5" fill="#fff" stroke="#6b7280" stroke-width=".6"/>'
+                 f'<circle cx="{hx1 - hw * .62:.1f}" cy="{hy0 + hh * .34:.1f}" r="1.1" fill="#fff" stroke="#6b7280" stroke-width=".5"/>')
+    elif lamp == "popup":  # closed pop-up covers: a seam on the nose, plus the small lamps in the bumper
         (sx0, sy0), (sx1, sy1) = P(0.62, _z_at(p, 0.62)), P(0.12, _z_at(p, 0.12))
         g.append(f'<path d="M{sx0:.1f},{sy0 + 1:.1f} L{sx1:.1f},{sy1 + 1:.1f} L{sx1 + 1:.1f},{sy1 + 4:.1f} L{sx0:.1f},{sy0 + 3.4:.1f}" '
                  f'fill="none" stroke="#000" stroke-opacity=".5" stroke-width=".9"/>')
@@ -822,11 +908,11 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
                  f'<circle cx="{ox_ + rxl * .2:.1f}" cy="{oy_:.1f}" r="{max(1.4, ryl * .38):.1f}" fill="#eef4ff" stroke="#6b7280" stroke-width=".5"/>')
     lens = (f'M{hx0:.1f},{hy0 + hh * .35:.1f} L{hx1 - 1:.1f},{hy0:.1f} Q{hx1 + 1:.1f},{hy0:.1f} {hx1:.1f},{hy1 - 1:.1f} '
             f'L{hx0 + 2:.1f},{hy1:.1f} Z')
-    box_ = [] if lamp == "round" else g
+    box_ = [] if lamp in ("round", "shape") else g
     box_.append(f'<ellipse cx="{hx1 - hw * .25:.1f}" cy="{(hy0 + hy1) / 2:.1f}" rx="{hw * .3 + 3:.1f}" ry="{hh * .5 + 2.5:.1f}" fill="url(#{u}h)" opacity=".4"/>'
              f'<path d="{lens}" fill="#3b424c" stroke="#0b0c0e" stroke-width=".7"/>'
              f'<path d="{lens}" fill="#dfe8f2" opacity=".42"/>')
-    if lamp == "round":
+    if lamp in ("round", "shape"):
         pass
     elif lamp == "tall":  # a round projector and a marker lamp behind the glass
         g.append(f'<circle cx="{hx1 - hw * .32:.1f}" cy="{(hy0 + hy1) / 2 + .3:.1f}" r="{max(1.6, hh * .3):.1f}" fill="#f4f8ff" stroke="#6b7280" stroke-width=".5"/>'
@@ -842,12 +928,15 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
     tw = max(3, tx1 - tx0)
     wedge = (f'M{tx0:.1f},{ty0:.1f} L{tx1:.1f},{ty0 + 1:.1f} L{tx1 - tw * .18:.1f},{ty1:.1f} L{tx0 + 1:.1f},{ty1 - 1:.1f} Z')
     g.append(f'<ellipse cx="{tx0 + 3:.1f}" cy="{(ty0 + ty1) / 2:.1f}" rx="{tw * .6 + 3:.1f}" ry="{ty1 - ty0 + 2:.1f}" fill="url(#{u}t)" opacity=".28"/>'
+             + (f'<path d="{_poly(P, p["TAILPTS"])}" fill="#9a0e1a" stroke="#0b0c0e" stroke-width=".9" stroke-linejoin="round"/>'
+                f'<path d="M{" L".join(f"{x:.1f},{y + 1.3:.1f}" for x, y in (P(*q) for q in p["TAILPTS"][:3]))}" fill="none" stroke="#ff5c5c" '
+                f'stroke-width="1.1" stroke-linecap="round"/>' if p.get("TAILPTS") else
              f'<path d="{wedge}" fill="#9a0e1a" stroke="#0b0c0e" stroke-width=".7" stroke-linejoin="round"/>'
              f'<path d="M{tx0 + 1:.1f},{ty0 + 1.4:.1f} L{tx1 - 1.5:.1f},{ty0 + 2:.1f}" stroke="#ff5c5c" stroke-width="1.3" stroke-linecap="round"/>'
              f'<path d="{wedge}" fill="#fff" opacity=".08"/>'
              f'<path d="M{tx0 + tw * .36:.1f},{ty0 + 1:.1f} L{tx0 + tw * .33:.1f},{ty1 - 1:.1f} M{tx0 + tw * .68:.1f},{ty0 + 1.3:.1f} '
              f'L{tx0 + tw * .62:.1f},{ty1 - 1:.1f}" stroke="#4a0710" stroke-width=".6"/>'
-             f'<path d="M{tx0 + 1.5:.1f},{ty1 - 2:.1f} L{tx1 - tw * .22:.1f},{ty1 - 1.6:.1f}" stroke="#ffb3b3" stroke-opacity=".5" stroke-width=".5"/>')
+             f'<path d="M{tx0 + 1.5:.1f},{ty1 - 2:.1f} L{tx1 - tw * .22:.1f},{ty1 - 1.6:.1f}" stroke="#ffb3b3" stroke-opacity=".5" stroke-width=".5"/>'))
     if p.get("TRIM"):  # chrome window surround
         g.append(f'<path d="{dlo}" fill="none" stroke="{p["TRIM"]}" stroke-width="1.1" stroke-linejoin="round" opacity=".9"/>')
     # number roundel on the door
@@ -873,11 +962,11 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
     if aero >= 2 or gt3:
         g.append(f'<path d="M{rx + arch:.1f},{sill + 1:.1f} L{fx - arch:.1f},{sill + 1:.1f}" stroke="{dark}" stroke-width="4"/>')
     if aero >= 3 or gt3:
-        cx_, cy_ = P(0.05, 0.45)
+        cx_, cy_ = P(0.05, 0.45) if not p.get("BUMPERLAMP") else P(.1, .265)  # clear of the lamp in the bumper
         g.append(f'<path d="M{cx_ - 9:.1f},{cy_ - 2:.1f} l11,-2.2 M{cx_ - 7:.1f},{cy_ + 4:.1f} l10,-1.6" stroke="#1b1c20" '
                  f'stroke-width="2" stroke-linecap="round"/>')  # canards: thin blades on the bumper corner
     if aero >= 5 or gt3:
-        dx_, dy_ = rb[0], rb[1]
+        dx_, dy_ = P(*p["REARLOW"]) if p.get("REARLOW") else rb[:2]
         g.append(f'<path d="M{dx_:.1f},{dy_:.1f} L{dx_ + 30:.1f},{dy_:.1f} M{dx_ + 6:.1f},{dy_:.1f} L{dx_ + 2:.1f},{dy_ + 6:.1f} '
                  f'M{dx_ + 16:.1f},{dy_:.1f} L{dx_ + 12:.1f},{dy_ + 6:.1f} M{dx_ + 26:.1f},{dy_:.1f} L{dx_ + 22:.1f},{dy_ + 6:.1f}" '
                  f'stroke="#111" stroke-width="2.4" fill="none"/>')
@@ -891,7 +980,27 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
         dx, dy = P(p["DECK"], _z_at(p, p["DECK"]))
         _surf = lambda x_: P((front - x_) / K, _z_at(p, (front - x_) / K))[1]  # top of the body at this x
         tier = max(aero, int(p.get("WING", 0)))
-        if tier == 2:
+        if p.get("WINGPTS") and tier <= 3:  # the factory wing: painted, one loop from corner to corner of the hatch
+            far, near = (_poly(P, q) for q in p["WINGPTS"])
+            hx_, hy1_ = zip(*(P(*q) for q in p["WINGPTS"][1][-4:-1]))
+            g.append(f'<path d="{far}" fill="{lo}" stroke="#0b0c0e" stroke-width=".9" stroke-linejoin="round"/>'
+                     f'<path d="{near}" fill="{_mix(color, "#ffffff", .1)}" stroke="#0b0c0e" stroke-width=".9" stroke-linejoin="round"/>'
+                     f'<path d="M{hx_[0] + .8:.1f},{hy1_[0] + 1.2:.1f} L{hx_[1]:.1f},{hy1_[1] + 1.2:.1f}" stroke="#fff" stroke-opacity=".5" '
+                     f'stroke-width=".8" stroke-linecap="round"/>')
+        elif p.get("HATCHWING"):  # swan-neck GT wing bolted to the hatch: feet on the panel, blade hung from above, trailing edge high
+            up = .06 if tier >= 5 else 0.0
+            f0, f1 = p["HATCHWING"]  # leading and trailing edge
+            zt = 1.2 + up
+            zb = lambda f: _z_at(p, f) - .012
+            neck = _swan(P, f0, zt, zb)
+            rake = lambda f: zt + (f - f0) * .16  # the trailing edge sits higher: that is what pushes the tail down
+            plate = _poly(P, [(f0 - .04, rake(f0) + .035), (f1, rake(f1) + .045), (f1, rake(f1) - .1), (f1 - .06, rake(f1) - .13), (f0, rake(f0) - .085)])
+            (e0x, e0y), (e1x, e1y) = P(f0 + .03, rake(f0 + .03)), P(f1, rake(f1))
+            g.append(f'<path d="{neck}" fill="{dark}" stroke="#8a8f99" stroke-width=".7" stroke-linejoin="round"/>'
+                     f'<path d="{plate}" fill="#3a3d45" stroke="#a3a8b2" stroke-width=".8" stroke-linejoin="round"/>'
+                     f'<path d="M{e0x:.1f},{e0y:.1f} Q{(e0x + e1x) / 2:.1f},{(e0y + e1y) / 2 + 2.2:.1f} {e1x + .6:.1f},{e1y:.1f}" fill="none" '
+                     f'stroke="#c9ced8" stroke-opacity=".7" stroke-width="1" stroke-linecap="round"/>')
+        elif tier == 2:
             g.append(f'<path d="M{dx - 12:.1f},{dy + 1:.1f} L{dx + 14:.1f},{dy - 3:.1f} L{dx + 16:.1f},{dy + 1:.1f} Z" fill="{dark}"/>')
         elif tier == 3:
             wx0 = max(dx - 16, rear + 3)  # the wing stays over the boot lid
@@ -911,22 +1020,26 @@ def car_svg(model_body: str, color: str, number, parts: dict, condition: int, wi
                                f'stroke-width="3" stroke-linecap="square"/>' for px_ in (x_l + 13, x_l + span - 17)))
     # exhaust → intercooler → anti-lag flames
     ey_ = rb[1] - 7
+    exr = rear
+    if p.get("REARLOW"):  # the silencer hangs below this bumper instead of poking through it
+        exr, ey_ = P(*p["REARLOW"])
+        exr, ey_ = exr - 1, ey_ - 1.6
     exh = p.get("EXH", "single")
     if exh != "none" or turbo >= 1:
         tip = 2 + turbo
         n_ = {"single": 1, "twin": 1, "quad": 2, "center3": 3}.get(exh, 1)  # side view: tips you can see
         for j in range(n_):
             yy = ey_ - j * 4.2 if exh != "center3" else ey_ - 2 + (j - 1) * 3.6
-            g.append(f'<rect x="{rear - tip:.1f}" y="{yy:.1f}" width="{tip + 8:.1f}" height="{3.4 if n_ > 1 else 4.6}" rx="1.7" '
+            g.append(f'<rect x="{exr - tip:.1f}" y="{yy:.1f}" width="{tip + 8:.1f}" height="{3.4 if n_ > 1 else 4.6}" rx="1.7" '
                      f'fill="#c4c7cd" stroke="#555" stroke-width=".6"/>'
-                     f'<ellipse cx="{rear - tip + 1:.1f}" cy="{yy + (1.7 if n_ > 1 else 2.3):.1f}" rx="1" ry="1.4" fill="#2a2b30"/>')
+                     f'<ellipse cx="{exr - tip + 1:.1f}" cy="{yy + (1.7 if n_ > 1 else 2.3):.1f}" rx="1" ry="1.4" fill="#2a2b30"/>')
     if turbo >= 3 and not p.get("MID"):
-        ix_, iy_ = P(0.03, 0.34)
+        ix_, iy_ = P(0.03, 0.34) if not p.get("BUMPERLAMP") else P(.05, .3)
         g.append(f'<path d="M{ix_ - 14:.1f},{iy_:.1f} L{ix_:.1f},{iy_:.1f} L{ix_:.1f},{iy_ + 7:.1f} L{ix_ - 14:.1f},{iy_ + 7:.1f} Z" fill="#3b3f46"/>'
                  f'<path d="M{ix_ - 12:.1f},{iy_ + 2:.1f} L{ix_ - 2:.1f},{iy_ + 2:.1f} M{ix_ - 12:.1f},{iy_ + 4.5:.1f} L{ix_ - 2:.1f},{iy_ + 4.5:.1f}" stroke="#7d828c" stroke-width=".8"/>')
     if turbo >= 4:
         size = 6 + (turbo - 3) * 5
-        fx0 = rear - 3 - turbo
+        fx0 = exr - 3 - turbo
         g.append(f'<path d="M{fx0:.1f},{ey_ + 2.3:.1f} l-{size},-3 l{size * .4},3 l-{size},3 Z" fill="#ff9f1c"/>'
                  f'<path d="M{fx0:.1f},{ey_ + 2.3:.1f} l-{size * .55},-1.5 l{size * .2},1.5 l-{size * .55},1.5 Z" fill="#ffe66d"/>')
     if weight >= 3:
