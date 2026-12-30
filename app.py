@@ -82,6 +82,7 @@ import dailies as DL
 import commitments as CM
 import lootbox as LB
 import phone_log as PL  # 📲 dailies logged from a notification
+import widget_feed as WF  # 📱 the Home Screen widget's summary
 import vessels as VS  # 🥤 the cup and the rings
 import crew as CR
 import rank as RK
@@ -1309,6 +1310,7 @@ def save_state(state: dict) -> None:
             ("error", f"🛑 Not saving to Notion: the save ballooned to {len(snapshot):,} characters "
                       f"({', '.join(f'{k} {n:,}' for k, n in big)}). That's a bug, not your data — tell Claude."))
         return
+    WF.SENDER.offer(get_secret("NTFY_TOPIC"), lambda: WF.build(json.loads(snapshot), now()))  # 📱 in the background
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         tmp = STATE_FILE.with_suffix(".tmp")
@@ -12166,6 +12168,21 @@ with tab_set:
                     st.toast("ntfy didn't accept it. Check the topic name.", icon="⚠️")
             st.caption("No push on iPhone? Remove and re-add the topic in the ntfy app, and check Settings → "
                        "Notifications → ntfy (banners on, delivery Immediate, not filtered by a Focus).")
+        if topic:
+            with st.container(border=True):
+                st.markdown("#### 📱 Home Screen widget (iPhone)")
+                st.caption("Coins, streak, car, qualifying and what's due next, without opening the app. The countdown ticks "
+                           "on its own; the colour says how you're doing.")
+                st.markdown("1. Get the free **Scriptable** app from the App Store.\n"
+                            "2. Copy the script below (the copy button is in its top right corner).\n"
+                            "3. In Scriptable, tap **+**, paste, and tap **▶** to see it. Name it *Deadline or Die*.\n"
+                            "4. On your Home Screen, hold an empty spot → **Edit** → **Add Widget** → **Scriptable** → the "
+                            "medium one.\n"
+                            "5. Hold the new widget → **Edit Widget** → Script: *Deadline or Die*.")
+                with st.container(height=170, border=False):
+                    st.code(WF.script(topic, get_secret("APP_URL") or state["settings"].get("app_url")), language="javascript")
+                st.caption("Keep this copy to yourself: the address in it shows that summary to anyone who has it. It can't "
+                           "open the app, your save, your journal or your notifications.")
         with st.container(border=True):
             st.markdown("#### 📧 Last-resort email")
             st.caption(f"When the pushes don't land: a task inside its last 30 minutes with no timer time on it in 3 "

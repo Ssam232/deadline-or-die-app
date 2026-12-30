@@ -14,6 +14,8 @@ tracks.py           Real circuit outlines for the focus timer (bacinger/f1-circu
 nudges.py           Work-hour focus nudges with a ▶️ Start-the-timer button
 notify.py           ntfy push helper
 wordbudget.py       Live words per section of a Notion page (read-only)
+widget_feed.py      The Home Screen widget's small read-only summary (its own private ntfy address)
+widget/             The widget itself, a Scriptable script (the app hands out a copy with the address filled in)
 .github/workflows/nag.yml
 ```
 
@@ -110,6 +112,8 @@ Self-entered habits that must happen every day: 💧 water ×8, 🕌 prayers ×5
 **🥤 They fill up (vessels.py).** Water is a cup that fills glass by glass; every other daily is a ring that closes one arc at a time. The cup or ring is itself a +1 button. ✏️ next to it sets the count outright, for the nights you log everything at once (and it's the undo). Only the look changed: counts, values, streaks and claims work as before.
 
 **📲 Log it without opening the app (phone_log.py).** The reminders that already go out carry a log button: 💧 +1 on the water ones, 🕌 Prayed on the prayer ones, and "All 8" / "All 5" on the 8 PM and 10:30 PM last calls. Press and hold the push on an iPhone to see it. No extra pushes. ⚙️ Manage dailies → **Log it without opening the app** also gives an address for a Home Screen shortcut (one tap = one more). A tap counts from when you tapped it, once per push, and goes in before a missed daily is ever charged; it shows when you next open the app. Under the hood it's a line on the `-ack` topic, which ntfy keeps for 12 h; the nagger files it on the 🛠️ Admin page (`daily_log`) in case you don't open the app by then. While the app's server is awake it also takes back the reminders a tap made pointless, within about a minute. Taps carry no login key. From chat: `{"op":"daily_log","daily":"water","add":1}` (or `"set":8`, `"date":"2026-12-28"` while that day is still open).
+
+**📱 Home Screen widget (widget_feed.py, widget/dod_widget.js).** The game without opening it: qualifying state, a countdown that ticks by itself, the next deadlines, coins, day streak, level and your car, on a background whose colour says how you're doing (orange not qualified, red in the last hour, the red zone or after a miss, green qualified, blue on optional days, teal on days off). It runs in the free Scriptable app; the script and the steps are in Settings → Phone & locks. Under the hood the app (a few seconds after a change, 60 a day at most) and the nagger post a small summary to an ntfy address of its own. That address is an HMAC of `NTFY_TOPIC`: whoever has it can read the summary and nothing else, and can't work back to the topic whose pushes carry the login key. No save, journal, proof or consequence is ever in it. iOS decides when a widget refreshes (often every 15 minutes or so); the countdown and the turn of the day don't need a refresh from the app.
 
 **⏰ Exact-time alarms.** Whenever something changes, the app works out every alarm for today and tomorrow and queues it on ntfy with a delivery time: deadline countdowns (6h, 2h, 1h, 30 min, 10 min; the early ones skip quiet hours), qualifying (60/30/10 min before cutoff), the zero-day ladder (6 PM, 8 PM, 9:30 PM), dailies last calls (8 PM, 10:30 PM) and prayers. Finish the task, lock in, log the prayer or finish your dailies and the queued alarms are cancelled before they buzz. The nagger re-syncs the same alarms as a backup, and a repeat queue just replaces the old one, so nothing double-buzzes.
 

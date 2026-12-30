@@ -1310,6 +1310,8 @@ def process_outside(n: Notion, parent: str, ids: dict, save: dict, now: datetime
         save_json(n, ids["save_page"], save, budget=30)               # written, so the app never adds a second one
         if topic:  # ⏰ only once the save is written: a cancelled task's countdown must not still buzz
             rep["alarms"] = send_alarms(save, topic, now, alarms, click or save.get("settings", {}).get("app_url"))
+            import widget_feed as WF
+            WF.publish(topic, save, now)  # 📱 the Home Screen widget shows it too
         push_rows(had_row)
         if ids.get("dashboard"):
             try:

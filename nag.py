@@ -634,6 +634,9 @@ def run(n: Notion, parent: str, topic: str, app_url: str | None, now: datetime |
             update_dashboard(n, ids["dashboard"], save, TZ, app_url)
         except NotionError as e:
             print(f"Dashboard update failed: {e}")
+    if save:  # 📱 the same for the Home Screen widget (public log: only whether it went)
+        import widget_feed as WF
+        print(f"::notice title=widget::{'sent' if WF.publish(topic, save, now) else 'failed'}")
     return sent
 
 
