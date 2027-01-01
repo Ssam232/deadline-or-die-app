@@ -192,6 +192,7 @@ def dashboard_content(save: dict, tz, app_url: str | None = None, now: datetime 
     """The live Pit Wall: same numbers as the app, readable at a glance in Notion."""
     import math
     now = now or datetime.now(tz)
+    import daily
     coins, streak, xp = save.get("coins", 0), save.get("streak", 0), save.get("xp", 0)
     car = save.get("car", {}).get("condition", 100)
     heat = save.get("rival_heat", 0)
@@ -199,8 +200,9 @@ def dashboard_content(save: dict, tz, app_url: str | None = None, now: datetime 
     unserved = [p for p in save.get("penalty_box", []) if not p.get("served")]
     flags = (["in debt"] if coins < 0 else []) + ([f"{len(unserved)} penalty unserved"] if unserved else []) + \
             (["car wrecked"] if car < 20 else [])
-    open_tasks = sorted((t for t in save.get("tasks", []) if t.get("status") == "open"),
-                        key=lambda t: t["deadline"])
+    open_tasks = sorted(((daily.real_due(save, t, now), t) for t in save.get("tasks", []) if t.get("status") == "open"),
+                        key=lambda x: x[0])  # 🏖️ one due during a vacation waits for the first day back
+    off = daily.back_on(save, daily.gday(save, now))
     out = [seg(DASHBOARD_MARK, bold=True), seg(f"  ·  updated {now:%a %I:%M %p}\n", color="gray"),
            seg(f"🪙 {coins}", bold=True), seg(" coins    "),
            seg(f"🔥 {streak}", bold=True), seg(" streak    "),
@@ -209,9 +211,11 @@ def dashboard_content(save: dict, tz, app_url: str | None = None, now: datetime 
            seg(f"🌡️ {heat}", bold=True, color="red" if heat else "default"), seg(" rival heat\n")]
     today_color = None
     if save.get("tasks") is not None:
-        import daily
         stt = daily.status(save, now)
-        if stt["rest"]:
+        if off:  # ("Pit stop day" stays in the line: the Home Screen widget looks for it)
+            out.append(seg(f"🏖️ Pit stop day: off through {off[0]:%a %b} {off[0].day}, back {off[1]:%a %b} {off[1].day}\n",
+                           color="blue"))
+        elif stt["rest"]:
             out.append(seg("🛌 Pit stop day — rest\n", color="blue"))
         elif not stt["qualified"] and not stt["missed"]:
             out.append(seg(f"🚦 NOT QUALIFIED — lock in today's mission by {stt['deadline']:%I:%M %p}\n",
@@ -234,7 +238,7 @@ def dashboard_content(save: dict, tz, app_url: str | None = None, now: datetime 
             out.append(seg(f"    📅 {stt['day_streak']}-day streak\n"))
     try:  # 🎯 weekly quotas (Spellbook 1/3 this week…): where the morning brief reads its pace from
         import commitments as CMT
-        for line in CMT.pace_lines(save, now.date())[:4]:
+        for line in [] if off else CMT.pace_lines(save, now.date())[:4]:  # nothing to keep pace with on days off
             out.append(seg(line + "\n", color="red" if "🔴" in line else "default"))
     except Exception:  # noqa: BLE001 — a quota line must never break the Pit Wall
         pass
@@ -252,8 +256,7 @@ def dashboard_content(save: dict, tz, app_url: str | None = None, now: datetime 
         out.append(seg(f"🚨 Penalty box: {p['consequence']}\n", color="red"))
     if open_tasks:
         out.append(seg("\nNext up\n", bold=True))
-        for t in open_tasks[:3]:
-            dl = datetime.fromisoformat(t["deadline"])
+        for dl, t in open_tasks[:3]:
             left = dl - now
             hrs = left.total_seconds() / 3600
             dot = "💀" if hrs < 0 else "🔴" if hrs < 12 else "🟡" if hrs < 48 else "🟢"
@@ -267,7 +270,7 @@ def dashboard_content(save: dict, tz, app_url: str | None = None, now: datetime 
         out.append(seg("\n"))
         out.append(seg("Open Deadline or Die →", bold=True, link=app_url))
     color = "red_background" if flags else today_color if today_color else ("orange_background" if open_tasks and
-                                            (datetime.fromisoformat(open_tasks[0]["deadline"]) - now)
+                                            (open_tasks[0][0] - now)
                                             .total_seconds() < 12 * 3600 else "gray_background")
     return {"rich_text": out[:100], "color": color, "icon": {"type": "emoji", "emoji": "🏎️"}}
 

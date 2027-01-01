@@ -304,6 +304,27 @@ def under_the_flag(save: dict, t: dict, now: datetime) -> bool:
     return bool(t.get("clutch_until")) and now < _dt(t["clutch_until"], now)
 
 
+def real_due(save: dict, t: dict, now: datetime) -> datetime:
+    """When this open task is really due. A deadline inside a vacation waits for the end of the first day back (or of
+    today, if you're back already and the app hasn't been opened yet); process_overdue() in app.py then writes it."""
+    dl = _dt(t["deadline"], now)
+    d = gday(save, dl)
+    if t.get("status", "open") != "open" or not on_vacation(save, d):
+        return dl
+    while on_vacation(save, d):
+        d += timedelta(days=1)
+    return day_close(save, max(d, gday(save, now)), now.tzinfo)
+
+
+def back_on(save: dict, d: date) -> tuple[date, date] | None:
+    """(last day off, first day back) when d is a vacation day, else None."""
+    if not on_vacation(save, d):
+        return None
+    while on_vacation(save, d):
+        d += timedelta(days=1)
+    return d - timedelta(days=1), d
+
+
 def fails_now(save: dict, t: dict, now: datetime) -> bool:
     """Would the app fail this open task if it looked right now? Past the deadline and its grace, with no timer or
     proof window holding it, on a day that isn't a vacation day (nor was the deadline's: that one waits)."""

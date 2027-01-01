@@ -85,7 +85,9 @@ def pick(save: dict, now: datetime, today_iso: str | None = None) -> dict | None
     real = [t for t in tasks if t.get("category") != "pit" and int(t.get("minutes") or 30) >= 30]
     pool = RK.rank(real or [t for t in tasks if t.get("category") != "pit"], "prio", now)
     if pool:
-        t = pool[0]
+        # many tasks are due at the same 11:59 PM: of those, the one worth most, not the quickest one
+        level_ = [t for t in pool if RK.prio(t, now) == RK.prio(pool[0], now) and RK._due(t) == RK._due(pool[0])]
+        t = max(level_, key=lambda t: t.get("reward") or 0)
         due = datetime.fromisoformat(t["deadline"]).astimezone(now.tzinfo) if now.tzinfo else \
             datetime.fromisoformat(t["deadline"])
         days = (due.date() - now.date()).days

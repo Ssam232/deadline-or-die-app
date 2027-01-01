@@ -2432,14 +2432,18 @@ def process_overdue(state: dict) -> list[str]:
     msgs = []
     if daily.on_vacation(state, gtoday()):  # 🏖️ nothing fails while you're away
         return msgs
-    back = gtoday()
+    back, waited = gtoday(), []
     for t in state["tasks"]:  # 🏖️ deadlines that fell inside a vacation wait for the end of your first day back
         if t["status"] == "open" and now() > parse_dt(t["deadline"]) + grace:
             dd = night_day(parse_dt(t["deadline"]))
             if daily.on_vacation(state, dd):
                 t["vac_moved"] = t["deadline"]
                 t["deadline"] = (daily.day_close(state, back, TZ)).isoformat()
-                msgs.append(f"🏖️ **{t['title']}** came due while you were away: it's due tonight instead.")
+                waited.append(t["title"])
+    if waited:  # good news, so not one red box and a crash sound each
+        flash("🏖️ **Welcome back.** These came due during your days off, so they're due tonight instead:\n\n"
+              + "\n".join(f"- {x}" for x in waited), "info")
+        st.session_state["_needs_save"] = True
     for t in state["tasks"]:
         if t["status"] == "open" and now() > parse_dt(t["deadline"]) + grace and not under_the_flag(state, t):
             if t.get("todo_block"):  # 🎯 a block on a to-do was never a deadline: it goes back, the block was judged
@@ -5906,6 +5910,8 @@ def render_commitments_manage(state: dict) -> None:
                 flash(f"Removed {c['name']}. Its history stays in your stats.")
                 st.rerun(scope="app")
             pz = c.get("paused_until")
+            if pz and pz < gtoday().isoformat():
+                pz = None  # that pause ran out: it's on again, and the box below won't take a date gone by
             p1, p2 = st.columns([3, 1], vertical_alignment="bottom")
             until = p1.date_input("⏸️ Pause through (a season break: no sessions, no flakes, streak kept)",
                                   value=date.fromisoformat(pz) if pz else None, min_value=gtoday(),
@@ -6214,6 +6220,10 @@ def render_up_next(state: dict) -> None:
         kick = f"⏳ due {_when(parse_dt(t['deadline']))}"
     g = goal_title(state, t.get("goal_id"))
     mins = Q.session_length(t)
+    for x in daily.slices(state, gtoday()):  # a block you locked in: start what's left of it, not the task's estimate
+        short = x["min"] - daily.slice_logged(state, x["tid"], gtoday())
+        if x["tid"] == t["id"] and short > 0:
+            mins = max(5, math.ceil(short))
     with st.container(key="up_next"):
         st.markdown(f"<div class='dod-next'><div class='k'>Up next · {kick}</div>"
                     f"<div class='t'>{html.escape(t['title'])}</div>"
