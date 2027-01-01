@@ -60,3 +60,14 @@ def test_pausing_keeps_the_number_on_the_other_clocks(name):
     core, = _js("TIMER_CORE_JS")
     run, held = _node(core + f"console.log(JSON.stringify({json.dumps([s, _paused(s)])}.map(s=>dodTick(s,{NOW}).time)));")
     assert run == held == want
+
+
+def test_the_label_says_paused_while_paused():
+    """The timer's header, the Today buttons and the lock card said "running" through a pause."""
+    src = open(os.path.join(ROOT, "app.py"), encoding="utf-8").read()
+    a = src.index("def timer_word(")
+    env = {}
+    exec("from __future__ import annotations\n" + src[a:src.index("\ndef ", a + 5)], env)  # noqa: S102  the app's own code
+    word = env["timer_word"]
+    assert word(None) == "" and word({"start": "x"}) == "running" and word({"paused_at": None}) == "running"
+    assert word({"paused_at": "2026-12-28T19:02:00-06:00"}) == "paused"
