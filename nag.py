@@ -96,7 +96,7 @@ def collect(save: dict, rows: list[dict], now: datetime | None = None) -> list[d
     out = []
     for t in save.get("tasks", []):
         if t.get("status") == "open" and not t.get("todo_block"):  # 🎯 to-do blocks have no real deadline
-            out.append({"key": t["id"], "title": t["title"], "deadline": parse_dt(t["deadline"]),
+            out.append({"key": t["id"], "title": t["title"], "deadline": daily.real_due(save, t, now) if now else parse_dt(t["deadline"]),
                         "reward": t["reward"], "penalty": t["penalty"], "consequence": t.get("consequence", ""),
                         "unsynced": False, "dnf": daily.fails_now(save, t, now) if now else True})
     known = {t.get("sync_page") for t in save.get("tasks", [])}

@@ -159,6 +159,13 @@ def daily_alarms(save: dict, now: datetime) -> list[dict]:
     return out
 
 
+def _due_key(save: dict, t: dict, now: datetime) -> str:
+    """The due time in an alarm's id. It's the one the app writes once you're back, so a push queued during a vacation
+    keeps its id and isn't sent twice."""
+    dl = daily.real_due(save, t, now)
+    return t["deadline"] if dl == daily._dt(t["deadline"], now) else dl.isoformat()
+
+
 def _tasks(save: dict, now: datetime) -> list[dict]:
     """The deadline ladder for each task (6 h → 10 min). The title names the task and the time left; the body is
     about where you actually are with it (📣 voice.py). Open tasks due at the same moment share one push per stage
@@ -168,10 +175,9 @@ def _tasks(save: dict, now: datetime) -> list[dict]:
         if t.get("todo_block"):  # 🎯 a focus block on a to-do: no real deadline, so no countdown
             continue
         try:
-            dl = datetime.fromisoformat(t["deadline"])
+            dl = daily.real_due(save, t, now)  # 🏖️ one due during a vacation counts down to the first day back
         except (KeyError, TypeError, ValueError):
             continue
-        dl = dl if dl.tzinfo else dl.replace(tzinfo=now.tzinfo)
         if now - timedelta(hours=1) < dl < now + HORIZON:
             due.setdefault(dl, []).append(t)
     for dl, ts in due.items():
@@ -188,7 +194,7 @@ def _tasks(save: dict, now: datetime) -> list[dict]:
                 else:
                     title, msg = V.task_title(t["title"], mins), V.task_body(t, mins, day)
                 left_ = int(min(50, max(10, int(t.get("minutes") or 30) - int(float(t.get("focus_min") or 0)))))
-                out.append(_alarm(("task", t["id"], t["deadline"], mins), at, title, msg, prio, ["rotating_light"],
+                out.append(_alarm(("task", t["id"], _due_key(save, t, now), mins), at, title, msg, prio, ["rotating_light"],
                                   t is lead, (t["id"], left_)))  # only the lead carries the stage; the rest fold into it
     return out + _blocks(save, now)
 
@@ -488,15 +494,15 @@ def _quiet_while_working(save: dict, now: datetime, out: list[dict]) -> None:
         if not a["wanted"]:
             continue
         if busy and a["at"] < busy and (_soft(a) or (a.get("k") == "task" and tm.get("task_id")
-                                                     and a["seq"] in _task_seqs(tm["task_id"], save) and a.get("stage") != 10)):
+                                                     and a["seq"] in _task_seqs(tm["task_id"], save, now) and a.get("stage") != 10)):
             a["wanted"] = False
         elif _soft(a) and any(e <= a["at"] < e + QUIET_AFTER_WORK for e in ends):
             a["wanted"] = False
 
 
-def _task_seqs(tid: str, save: dict) -> set:
+def _task_seqs(tid: str, save: dict, now: datetime) -> set:
     t = next((x for x in save.get("tasks", []) if x.get("id") == tid), None)
-    return {_seq("task", tid, t["deadline"], m) for m, *_ in TASK_STAGES} if t else set()
+    return {_seq("task", tid, _due_key(save, t, now), m) for m, *_ in TASK_STAGES} if t else set()
 
 
 def _budget(out: list[dict]) -> None:
@@ -585,7 +591,8 @@ def send(topic: str, post: list[dict], cancel: list[dict], click: str | None = N
         return requests.post(base, json=body, timeout=10).status_code < 300
 
     def do_cancel(a):
-        return requests.delete(f"{base}/{topic}/{a['seq']}", timeout=10).status_code < 500
+        code = requests.delete(f"{base}/{topic}/{a['seq']}", timeout=10).status_code
+        return code < 500 and code != 429  # 429 = told to slow down: it's still queued, so the next sync tries again
 
     def safe(fn, a):
         try:
