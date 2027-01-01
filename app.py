@@ -5906,6 +5906,8 @@ def render_commitments_manage(state: dict) -> None:
                 flash(f"Removed {c['name']}. Its history stays in your stats.")
                 st.rerun(scope="app")
             pz = c.get("paused_until")
+            if pz and pz < gtoday().isoformat():
+                pz = None  # that pause ran out: it's on again, and the box below won't take a date gone by
             p1, p2 = st.columns([3, 1], vertical_alignment="bottom")
             until = p1.date_input("⏸️ Pause through (a season break: no sessions, no flakes, streak kept)",
                                   value=date.fromisoformat(pz) if pz else None, min_value=gtoday(),
