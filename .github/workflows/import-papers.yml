@@ -4,7 +4,9 @@ on:
     branches: [paper-queue]
     paths: ["queue/**", "placements/**", "import_papers.py", "reading-order.json", "paper-facts.json", "paper-questions.json", "to-inbox.json", "add-topics.json"]
   schedule:
-    - cron: "43 23 * * 0"  # Sundays 4:43 PM in Calgary, two hours before the weekly search: file the Inbox, tag manual entries, renumber, list papers to place
+    # Sundays 2:17 AM in Calgary (UTC-6 all year). GitHub starts this 3 to 11 hours late, and it has to be done before the
+    # weekly search at 6:43 PM: file the Inbox, refill To Read from Backlog, tag manual entries, renumber, list papers to place
+    - cron: "17 8 * * 0"
   workflow_dispatch:
 permissions:
   contents: write
